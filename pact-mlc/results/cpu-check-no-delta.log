@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "output": "PACT_CPU passed digest=07348cfa6e3e3d5d",
+  "sim_instructions": 360706.0,
+  "end_tick": 5644463000,
+  "cache_reads": 480707.0,
+  "cache_writes": 10263.0,
+  "dirty_writebacks": 327.0,
+  "actual_backing_reads": 734.0,
+  "partial_merges": 10263.0,
+  "runtime_functional_read_hits": 1,
+  "nonlocked_rmw_permission_reads": 1,
+  "scope": "single actual CPU; not Ruby or SPEC"
+}

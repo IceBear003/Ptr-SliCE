@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "cases": [
+    {
+      "case": "token",
+      "exit": -6,
+      "reason": "Stale native retirement slot /token",
+      "no_destructive_command": true
+    },
+    {
+      "case": "source",
+      "exit": -6,
+      "reason": "Unexpected native exclusive-owner reply",
+      "no_destructive_command": true
+    },
+    {
+      "case": "duplicate",
+      "exit": -6,
+      "reason": "Unexpected native exclusive-owner reply",
+      "no_destructive_command": true
+    },
+    {
+      "case": "double",
+      "exit": 1,
+      "reason": "uncorrectable ECC",
+      "no_destructive_command": true
+    },
+    {
+      "case": "command",
+      "exit": -6,
+      "reason": "Stale /malformed /failed backing response",
+      "no_destructive_command": true
+    },
+    {
+      "case": "address",
+      "exit": -6,
+      "reason": "Stale /malformed /failed backing response",
+      "no_destructive_command": true
+    },
+    {
+      "case": "error",
+      "exit": -6,
+      "reason": "Stale /malformed /failed backing response",
+      "no_destructive_command": true
+    }
+  ],
+  "scope": "expected native simulator fail-stop, not hardware recovery"
+}

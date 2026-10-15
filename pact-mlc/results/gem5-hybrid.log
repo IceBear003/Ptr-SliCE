@@ -1,0 +1,23 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:45:07
+gem5 executing on IceBearsUbuntu, pid 1625720
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/hybrid' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/memtest.py' --loads 10000
+
+info: Standard input is not a terminal, disabling listeners.
+system.tester: completed 1000 read, 1008 write, 0 atomic accesses @10208000
+system.tester: completed 2000 read, 1964 write, 0 atomic accesses @20749000
+system.tester: completed 3000 read, 2962 write, 0 atomic accesses @31520000
+system.tester: completed 4000 read, 3954 write, 0 atomic accesses @42711500
+system.tester: completed 5000 read, 4955 write, 0 atomic accesses @53791500
+system.tester: completed 6000 read, 5989 write, 0 atomic accesses @65319000
+system.tester: completed 7000 read, 6969 write, 0 atomic accesses @76263500
+system.tester: completed 8000 read, 8023 write, 0 atomic accesses @87724000
+system.tester: completed 9000 read, 8999 write, 0 atomic accesses @98789000
+system.tester: completed 10000 read, 10065 write, 0 atomic accesses @110492500
+PACT_EXIT tick=110492500 cause=maximum number of loads reached

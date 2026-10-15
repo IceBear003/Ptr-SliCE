@@ -1,0 +1,17 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+src/arch/x86/linux/se_workload.cc:76: warn: Unknown operating system; assuming Linux.
+src/base/statistics.hh:279: warn: One of the stats is a legacy stat. Legacy stat is a stat that does not belong to any statistics::Group. Legacy stat is deprecated.
+src/base/statistics.hh:279: warn: One of the stats is a legacy stat. Legacy stat is a stat that does not belong to any statistics::Group. Legacy stat is deprecated.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:43:13
+gem5 executing on IceBearsUbuntu, pid 1625349
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-finite2' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py' --binary '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe' --finite-buffers 2
+
+info: Standard input is not a terminal, disabling listeners.
+src/mem/ruby/system/Sequencer.cc:707: warn: Replacement policy updates recently became the responsibility of SLICC state machines. Make sure to setMRU() near callbacks in .sm files!
+PACT_COHERENT_CPU_RESULT {"status": "passed", "cpu": "X86TimingSimpleCPU", "cores": 1, "l1": true, "ruby": true, "workload": "single", "cpu_names": ["system.cpu"], "sequencers": ["system.ruby.l1_cntrl0.sequencer"], "policy": "hybrid", "delta": true, "finite_buffers": 2, "native_banks": 1, "native_sets": 16, "native_ways": 4, "extra_tags": 1, "physical_llc_bytes": 4096, "l2_logical_tags": 80, "l1d_size": "1KiB", "l1i_size": "1KiB", "l1d_assoc": 2, "l1i_assoc": 2, "cpu_name": "system.cpu", "sequencer": "system.ruby.l1_cntrl0.sequencer", "mem_type": "SimpleMemory", "memory_latency": "30ns", "end_tick": 548134500, "exit_cause": "exiting with last active thread context", "exit_code": 0, "native_cache": "system.ruby.l2_cntrl0.mlc_gate.cache", "scope": "actual x86 SE single/clone shared program through private L1/Ruby; not SPEC performance"}

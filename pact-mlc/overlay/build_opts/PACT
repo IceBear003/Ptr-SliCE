@@ -1,0 +1,3 @@
+RUBY=n
+BUILD_ISA=n
+USE_SYSTEMC=n

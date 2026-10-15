@@ -1,0 +1,4645 @@
+{
+  "status": "passed",
+  "tests": [
+    {
+      "name": "build-identity",
+      "seconds": 0.083,
+      "log": "results/build-identity.log",
+      "command": [
+        "python3",
+        "tests/build_identity_test.py"
+      ]
+    },
+    {
+      "name": "native-l2-transform",
+      "seconds": 0.02,
+      "log": "results/native-l2-transform.log",
+      "command": [
+        "python3",
+        "scripts/make_native_l2.py",
+        "--check"
+      ]
+    },
+    {
+      "name": "native-functional-peers-transform",
+      "seconds": 0.019,
+      "log": "results/native-functional-peers-transform.log",
+      "command": [
+        "python3",
+        "scripts/make_native_peers.py",
+        "--check"
+      ]
+    },
+    {
+      "name": "cpu-probe-elf-build",
+      "seconds": 0.038,
+      "log": "results/cpu-probe-elf-build.log",
+      "command": [
+        "/usr/bin/gcc-13",
+        "-O2",
+        "-std=c11",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-fno-pie",
+        "-no-pie",
+        "-nostdlib",
+        "-fno-tree-vectorize",
+        "-mno-sse",
+        "-mno-sse2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "benchmarks/cpu_start.S",
+        "benchmarks/cpu_probe.c",
+        "-o",
+        "results/cpu_probe"
+      ]
+    },
+    {
+      "name": "cpu-probe-native",
+      "seconds": 0.026,
+      "log": "results/cpu-probe-native.log",
+      "command": [
+        "python3",
+        "tests/check_cpu_probe.py",
+        "results/cpu_probe",
+        "--native"
+      ]
+    },
+    {
+      "name": "shared-cpu-elf",
+      "seconds": 0.054,
+      "log": "results/shared-cpu-elf.log",
+      "command": [
+        "/usr/bin/gcc-13",
+        "-O2",
+        "-std=c11",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-fno-pie",
+        "-no-pie",
+        "-nostdlib",
+        "-fno-tree-vectorize",
+        "-mno-sse",
+        "-mno-sse2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "benchmarks/cpu_start.S",
+        "benchmarks/cpu_clone.S",
+        "benchmarks/cpu_shared.c",
+        "-o",
+        "results/cpu_shared"
+      ]
+    },
+    {
+      "name": "shared-cpu-elf_revoked",
+      "seconds": 0.052,
+      "log": "results/shared-cpu-elf_revoked.log",
+      "command": [
+        "/usr/bin/gcc-13",
+        "-O2",
+        "-std=c11",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-fno-pie",
+        "-no-pie",
+        "-nostdlib",
+        "-fno-tree-vectorize",
+        "-mno-sse",
+        "-mno-sse2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-DPACT_REVOKE_CLONE",
+        "benchmarks/cpu_start.S",
+        "benchmarks/cpu_clone.S",
+        "benchmarks/cpu_shared.c",
+        "-o",
+        "results/cpu_shared_revoked"
+      ]
+    },
+    {
+      "name": "shared-cpu-native",
+      "seconds": 0.027,
+      "log": "results/shared-cpu-native.log",
+      "command": [
+        "python3",
+        "tests/check_cpu_probe.py",
+        "results/cpu_shared",
+        "--native",
+        "--shared"
+      ]
+    },
+    {
+      "name": "core-build",
+      "seconds": 4.296,
+      "log": "results/core-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/core_test.cc",
+        "-o",
+        "results/core_test"
+      ]
+    },
+    {
+      "name": "core-test",
+      "seconds": 1.416,
+      "log": "results/core-test.log",
+      "command": [
+        "results/core_test"
+      ]
+    },
+    {
+      "name": "deferred-plan-build",
+      "seconds": 3.351,
+      "log": "results/deferred-plan-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/deferred_plan_test.cc",
+        "-o",
+        "results/deferred_plan_test"
+      ]
+    },
+    {
+      "name": "deferred-plan-test",
+      "seconds": 0.009,
+      "log": "results/deferred-plan-test.log",
+      "command": [
+        "results/deferred_plan_test"
+      ]
+    },
+    {
+      "name": "write-semantics-build",
+      "seconds": 3.39,
+      "log": "results/write-semantics-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/write_semantics_test.cc",
+        "-o",
+        "results/write_semantics_test"
+      ]
+    },
+    {
+      "name": "write-semantics-test",
+      "seconds": 0.009,
+      "log": "results/write-semantics-test.log",
+      "command": [
+        "results/write_semantics_test"
+      ]
+    },
+    {
+      "name": "plan-commit-build",
+      "seconds": 3.571,
+      "log": "results/plan-commit-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/plan_commit_test.cc",
+        "-o",
+        "results/plan_commit_test"
+      ]
+    },
+    {
+      "name": "plan-commit-test",
+      "seconds": 0.031,
+      "log": "results/plan-commit-test.log",
+      "command": [
+        "results/plan_commit_test"
+      ]
+    },
+    {
+      "name": "release-plan-build",
+      "seconds": 3.849,
+      "log": "results/release-plan-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/release_plan_test.cc",
+        "-o",
+        "results/release_plan_test"
+      ]
+    },
+    {
+      "name": "release-plan-test",
+      "seconds": 0.018,
+      "log": "results/release-plan-test.log",
+      "command": [
+        "results/release_plan_test"
+      ]
+    },
+    {
+      "name": "victim-drain-build",
+      "seconds": 0.927,
+      "log": "results/victim-drain-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/victim_drain_test.cc",
+        "-o",
+        "results/victim_drain_test"
+      ]
+    },
+    {
+      "name": "victim-drain-test",
+      "seconds": 0.011,
+      "log": "results/victim-drain-test.log",
+      "command": [
+        "results/victim_drain_test"
+      ]
+    },
+    {
+      "name": "directory-notify-build",
+      "seconds": 0.687,
+      "log": "results/directory-notify-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/directory_notify_test.cc",
+        "-o",
+        "results/directory_notify_test"
+      ]
+    },
+    {
+      "name": "directory-notify-test",
+      "seconds": 0.008,
+      "log": "results/directory-notify-test.log",
+      "command": [
+        "results/directory_notify_test"
+      ]
+    },
+    {
+      "name": "tbe-ram-core-build",
+      "seconds": 0.808,
+      "log": "results/tbe-ram-core-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/tbe_ram_test.cc",
+        "-o",
+        "results/tbe_ram_test"
+      ]
+    },
+    {
+      "name": "tbe-ram-core",
+      "seconds": 4.127,
+      "log": "results/tbe-ram-core.log",
+      "command": [
+        "results/tbe_ram_test"
+      ]
+    },
+    {
+      "name": "tbe-image-core-build",
+      "seconds": 0.921,
+      "log": "results/tbe-image-core-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/tbe_image_test.cc",
+        "-o",
+        "results/tbe_image_test"
+      ]
+    },
+    {
+      "name": "tbe-image-core",
+      "seconds": 0.023,
+      "log": "results/tbe-image-core.log",
+      "command": [
+        "results/tbe_image_test"
+      ]
+    },
+    {
+      "name": "state-build",
+      "seconds": 3.613,
+      "log": "results/state-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/state_test.cc",
+        "-o",
+        "results/state_test"
+      ]
+    },
+    {
+      "name": "state-test",
+      "seconds": 0.109,
+      "log": "results/state-test.log",
+      "command": [
+        "results/state_test"
+      ]
+    },
+    {
+      "name": "predictor-timing-build",
+      "seconds": 2.182,
+      "log": "results/predictor-timing-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/predictor_timing_test.cc",
+        "-o",
+        "results/predictor_timing_test"
+      ]
+    },
+    {
+      "name": "predictor-timing-test",
+      "seconds": 0.388,
+      "log": "results/predictor-timing-test.log",
+      "command": [
+        "results/predictor_timing_test"
+      ]
+    },
+    {
+      "name": "predictor-disabled-build",
+      "seconds": 3.51,
+      "log": "results/predictor-disabled-build.log",
+      "command": [
+        "/usr/bin/g++-13",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/predictor_disabled_test.cc",
+        "-o",
+        "results/predictor_disabled_test"
+      ]
+    },
+    {
+      "name": "predictor-disabled-test",
+      "seconds": 0.047,
+      "log": "results/predictor-disabled-test.log",
+      "command": [
+        "results/predictor_disabled_test"
+      ]
+    },
+    {
+      "name": "codec-compare",
+      "seconds": 0.436,
+      "log": "results/codec-compare.log",
+      "command": [
+        "python3",
+        "tests/codec_compare.py"
+      ]
+    },
+    {
+      "name": "rtl-build-icarus",
+      "seconds": 0.023,
+      "log": "results/rtl-build-icarus.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_manager",
+        "-o",
+        "results/rtl_test",
+        "rtl/pact_manager.sv",
+        "rtl/tb_manager.sv"
+      ]
+    },
+    {
+      "name": "rtl-directed",
+      "seconds": 0.017,
+      "log": "results/rtl-directed.log",
+      "command": [
+        "vvp",
+        "results/rtl_test"
+      ]
+    },
+    {
+      "name": "compact-build",
+      "seconds": 0.009,
+      "log": "results/compact-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_compact",
+        "-o",
+        "results/compact_test",
+        "rtl/pact_manager.sv",
+        "rtl/tb_compact.sv"
+      ]
+    },
+    {
+      "name": "compact-directed",
+      "seconds": 0.014,
+      "log": "results/compact-directed.log",
+      "command": [
+        "vvp",
+        "results/compact_test"
+      ]
+    },
+    {
+      "name": "history-build",
+      "seconds": 0.009,
+      "log": "results/history-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_history",
+        "-o",
+        "results/history_test",
+        "rtl/pact_manager.sv",
+        "rtl/tb_history.sv"
+      ]
+    },
+    {
+      "name": "history-directed",
+      "seconds": 0.02,
+      "log": "results/history-directed.log",
+      "command": [
+        "vvp",
+        "results/history_test"
+      ]
+    },
+    {
+      "name": "predictor-build",
+      "seconds": 0.006,
+      "log": "results/predictor-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_predictor",
+        "-o",
+        "results/predictor_test",
+        "rtl/pact_predictor.sv",
+        "rtl/tb_predictor.sv"
+      ]
+    },
+    {
+      "name": "predictor-directed",
+      "seconds": 0.079,
+      "log": "results/predictor-directed.log",
+      "command": [
+        "vvp",
+        "results/predictor_test"
+      ]
+    },
+    {
+      "name": "sampler-build",
+      "seconds": 0.007,
+      "log": "results/sampler-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_sampler",
+        "-o",
+        "results/sampler_test",
+        "rtl/pact_sampler.sv",
+        "rtl/tb_sampler.sv"
+      ]
+    },
+    {
+      "name": "sampler-directed",
+      "seconds": 39.44,
+      "log": "results/sampler-directed.log",
+      "command": [
+        "vvp",
+        "results/sampler_test"
+      ]
+    },
+    {
+      "name": "sampler-verilator-build",
+      "seconds": 0.065,
+      "log": "results/sampler-verilator-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--top-module",
+        "pact_sampler_probe",
+        "--Mdir",
+        "results/obj_sampler_probe",
+        "rtl/pact_sampler.sv",
+        "tests/rtl_sampler_probe.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/sampler_compare.cc",
+        "-CFLAGS",
+        "-std=c++17"
+      ]
+    },
+    {
+      "name": "sampler-compare",
+      "seconds": 13.926,
+      "log": "results/sampler-compare.log",
+      "command": [
+        "results/obj_sampler_probe/Vpact_sampler_probe"
+      ]
+    },
+    {
+      "name": "bank-build",
+      "seconds": 0.012,
+      "log": "results/bank-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_bank",
+        "-o",
+        "results/bank_test",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/tb_bank.sv"
+      ]
+    },
+    {
+      "name": "bank-directed",
+      "seconds": 0.457,
+      "log": "results/bank-directed.log",
+      "command": [
+        "vvp",
+        "results/bank_test"
+      ]
+    },
+    {
+      "name": "bank-auto-build",
+      "seconds": 0.013,
+      "log": "results/bank-auto-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_bank_auto",
+        "-o",
+        "results/bank_auto_test",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/tb_bank_auto.sv"
+      ]
+    },
+    {
+      "name": "bank-auto-directed",
+      "seconds": 2.024,
+      "log": "results/bank-auto-directed.log",
+      "command": [
+        "vvp",
+        "results/bank_auto_test"
+      ]
+    },
+    {
+      "name": "bank-live-build",
+      "seconds": 0.011,
+      "log": "results/bank-live-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_bank_live",
+        "-o",
+        "results/bank_live_test",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/tb_bank_live.sv"
+      ]
+    },
+    {
+      "name": "bank-live-directed",
+      "seconds": 3.923,
+      "log": "results/bank-live-directed.log",
+      "command": [
+        "vvp",
+        "results/bank_live_test"
+      ]
+    },
+    {
+      "name": "bank-auto-lint",
+      "seconds": 0.369,
+      "log": "results/bank-auto-lint.log",
+      "command": [
+        "verilator",
+        "--lint-only",
+        "--top-module",
+        "pact_bank",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv"
+      ]
+    },
+    {
+      "name": "bank-auto-default-build",
+      "seconds": 0.015,
+      "log": "results/bank-auto-default-build.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_bank_auto",
+        "-Ptb_bank_auto.WINDOW_CYCLES=2048",
+        "-o",
+        "results/bank_auto_default_test",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/tb_bank_auto.sv"
+      ]
+    },
+    {
+      "name": "bank-auto-default-directed",
+      "seconds": 11.521,
+      "log": "results/bank-auto-default-directed.log",
+      "command": [
+        "vvp",
+        "results/bank_auto_default_test"
+      ]
+    },
+    {
+      "name": "rtl-build-verilator",
+      "seconds": 1.459,
+      "log": "results/rtl-build-verilator.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "-Wno-fatal",
+        "--top-module",
+        "pact_manager",
+        "-GSETS=2",
+        "-GWAYS=4",
+        "-GEXTRA=1",
+        "--Mdir",
+        "results/obj_rtl",
+        "rtl/pact_manager.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_compare.cc",
+        "-CFLAGS",
+        "-std=c++17"
+      ]
+    },
+    {
+      "name": "rtl-compare",
+      "seconds": 0.113,
+      "log": "results/rtl-compare.log",
+      "command": [
+        "results/obj_rtl/Vpact_manager"
+      ]
+    },
+    {
+      "name": "policy-build",
+      "seconds": 1.627,
+      "log": "results/policy-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_manager",
+        "-GSETS=2",
+        "-GWAYS=16",
+        "-GEXTRA=4",
+        "-GLIVE_PREDICTION=1",
+        "--Mdir",
+        "results/obj_policy",
+        "rtl/pact_manager.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_policy_compare.cc",
+        "-CFLAGS",
+        "-std=c++17"
+      ]
+    },
+    {
+      "name": "policy-compare",
+      "seconds": 0.061,
+      "log": "results/policy-compare.log",
+      "command": [
+        "results/obj_policy/Vpact_manager"
+      ]
+    },
+    {
+      "name": "cache-data-lint",
+      "seconds": 0.554,
+      "log": "results/cache-data-lint.log",
+      "command": [
+        "verilator",
+        "--lint-only",
+        "--top-module",
+        "pact_cache_data",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv"
+      ]
+    },
+    {
+      "name": "cache-data-icarus",
+      "seconds": 0.017,
+      "log": "results/cache-data-icarus.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "pact_cache_data",
+        "-o",
+        "results/cache-data-elaborated",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv"
+      ]
+    },
+    {
+      "name": "rtl-data-codec-build",
+      "seconds": 0.047,
+      "log": "results/rtl-data-codec-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--top-module",
+        "data_codec_probe",
+        "--Mdir",
+        "results/obj_data_codec",
+        "rtl/pact_data_pkg.sv",
+        "tests/data_codec_probe.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_data_codec.cc",
+        "-CFLAGS",
+        "-std=c++17"
+      ]
+    },
+    {
+      "name": "rtl-data-codec",
+      "seconds": 0.03,
+      "log": "results/rtl-data-codec.log",
+      "command": [
+        "results/obj_data_codec/Vdata_codec_probe"
+      ]
+    },
+    {
+      "name": "tbe-ram-lint",
+      "seconds": 0.091,
+      "log": "results/tbe-ram-lint.log",
+      "command": [
+        "verilator",
+        "--lint-only",
+        "--top-module",
+        "pact_tbe_probe",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_tbe_ram.sv",
+        "tests/rtl_tbe_probe.sv"
+      ]
+    },
+    {
+      "name": "tbe-ram-icarus",
+      "seconds": 0.007,
+      "log": "results/tbe-ram-icarus.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "pact_tbe_probe",
+        "-o",
+        "results/tbe-ram-elaborated",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_tbe_ram.sv",
+        "tests/rtl_tbe_probe.sv"
+      ]
+    },
+    {
+      "name": "tbe-ram-eight-build",
+      "seconds": 0.048,
+      "log": "results/tbe-ram-eight-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_tbe_probe",
+        "-GSLOTS=8",
+        "--Mdir",
+        "results/obj_tbe_ram_eight",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_tbe_ram.sv",
+        "tests/rtl_tbe_probe.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_tbe_ram.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_TBE_SLOTS=8"
+      ]
+    },
+    {
+      "name": "tbe-ram-eight",
+      "seconds": 0.772,
+      "log": "results/tbe-ram-eight.log",
+      "command": [
+        "results/obj_tbe_ram_eight/Vpact_tbe_probe"
+      ]
+    },
+    {
+      "name": "tbe-ram-single-build",
+      "seconds": 0.048,
+      "log": "results/tbe-ram-single-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_tbe_probe",
+        "-GSLOTS=1",
+        "--Mdir",
+        "results/obj_tbe_ram_single",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_tbe_ram.sv",
+        "tests/rtl_tbe_probe.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_tbe_ram.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_TBE_SLOTS=1"
+      ]
+    },
+    {
+      "name": "tbe-ram-single",
+      "seconds": 0.654,
+      "log": "results/tbe-ram-single.log",
+      "command": [
+        "results/obj_tbe_ram_single/Vpact_tbe_probe"
+      ]
+    },
+    {
+      "name": "rtl-cache-data-local-build",
+      "seconds": 0.055,
+      "log": "results/rtl-cache-data-local-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_cache_data",
+        "-GSETS=2",
+        "-GWAYS=4",
+        "-GEXTRA=1",
+        "-GWINDOW_CYCLES=64",
+        "--Mdir",
+        "results/obj_cache_data_local",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_cache_data.cc",
+        "-CFLAGS",
+        "-std=c++17"
+      ]
+    },
+    {
+      "name": "rtl-cache-data-local",
+      "seconds": 8.6,
+      "log": "results/rtl-cache-data-local.log",
+      "command": [
+        "results/obj_cache_data_local/Vpact_cache_data"
+      ]
+    },
+    {
+      "name": "rtl-cache-data-bank5-build",
+      "seconds": 0.056,
+      "log": "results/rtl-cache-data-bank5-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_cache_data",
+        "-GSETS=2",
+        "-GWAYS=4",
+        "-GEXTRA=1",
+        "-GWINDOW_CYCLES=64",
+        "-GBANK_BITS=3",
+        "-GBANK_ID=5",
+        "--Mdir",
+        "results/obj_cache_data_bank5",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_cache_data.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_TEST_BANK_BITS=3 -DPACT_TEST_BANK_ID=5"
+      ]
+    },
+    {
+      "name": "rtl-cache-data-bank5",
+      "seconds": 8.932,
+      "log": "results/rtl-cache-data-bank5.log",
+      "command": [
+        "results/obj_cache_data_bank5/Vpact_cache_data"
+      ]
+    },
+    {
+      "name": "victim-drain-lint",
+      "seconds": 0.083,
+      "log": "results/victim-drain-lint.log",
+      "command": [
+        "verilator",
+        "--lint-only",
+        "--top-module",
+        "pact_victim_drain",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_victim_drain.sv"
+      ]
+    },
+    {
+      "name": "victim-drain-icarus",
+      "seconds": 0.009,
+      "log": "results/victim-drain-icarus.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "pact_victim_drain",
+        "-o",
+        "results/victim-drain-elaborated",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_victim_drain.sv"
+      ]
+    },
+    {
+      "name": "victim-drain-build",
+      "seconds": 0.046,
+      "log": "results/victim-drain-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_victim_drain",
+        "--Mdir",
+        "results/obj_victim_drain",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_victim_drain.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_victim_drain.cc",
+        "-CFLAGS",
+        "-std=c++17 -Wall -Wextra -Werror"
+      ]
+    },
+    {
+      "name": "victim-drain-check",
+      "seconds": 0.87,
+      "log": "results/victim-drain-check.log",
+      "command": [
+        "results/obj_victim_drain/Vpact_victim_drain"
+      ]
+    },
+    {
+      "name": "exit-buffer-lint",
+      "seconds": 0.117,
+      "log": "results/exit-buffer-lint.log",
+      "command": [
+        "verilator",
+        "--lint-only",
+        "--top-module",
+        "pact_exit_buffer",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_exit_buffer.sv"
+      ]
+    },
+    {
+      "name": "exit-buffer-icarus",
+      "seconds": 0.011,
+      "log": "results/exit-buffer-icarus.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "pact_exit_buffer",
+        "-o",
+        "results/exit-buffer-elaborated",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_exit_buffer.sv"
+      ]
+    },
+    {
+      "name": "exit-buffer-four-build",
+      "seconds": 0.057,
+      "log": "results/exit-buffer-four-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_exit_buffer",
+        "-GSLOTS=4",
+        "--Mdir",
+        "results/obj_exit_four",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_exit_buffer.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_exit_buffer.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_EXIT_SLOTS=4"
+      ]
+    },
+    {
+      "name": "exit-buffer-four",
+      "seconds": 0.833,
+      "log": "results/exit-buffer-four.log",
+      "command": [
+        "results/obj_exit_four/Vpact_exit_buffer"
+      ]
+    },
+    {
+      "name": "exit-buffer-single-build",
+      "seconds": 0.055,
+      "log": "results/exit-buffer-single-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_exit_buffer",
+        "-GSLOTS=1",
+        "--Mdir",
+        "results/obj_exit_single",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_exit_buffer.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_exit_buffer.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_EXIT_SLOTS=1"
+      ]
+    },
+    {
+      "name": "exit-buffer-single",
+      "seconds": 0.15,
+      "log": "results/exit-buffer-single.log",
+      "command": [
+        "results/obj_exit_single/Vpact_exit_buffer"
+      ]
+    },
+    {
+      "name": "exit-reservations-four-build",
+      "seconds": 0.057,
+      "log": "results/exit-reservations-four-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_exit_buffer",
+        "-GSLOTS=4",
+        "-GRESERVATIONS=1",
+        "--Mdir",
+        "results/obj_exit_reservations_four",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_exit_buffer.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_exit_reservations.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_EXIT_SLOTS=4"
+      ]
+    },
+    {
+      "name": "exit-reservations-four",
+      "seconds": 0.226,
+      "log": "results/exit-reservations-four.log",
+      "command": [
+        "results/obj_exit_reservations_four/Vpact_exit_buffer"
+      ]
+    },
+    {
+      "name": "exit-reservations-two-build",
+      "seconds": 0.057,
+      "log": "results/exit-reservations-two-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_exit_buffer",
+        "-GSLOTS=2",
+        "-GRESERVATIONS=1",
+        "--Mdir",
+        "results/obj_exit_reservations_two",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_exit_buffer.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_exit_reservations.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_EXIT_SLOTS=2"
+      ]
+    },
+    {
+      "name": "exit-reservations-two",
+      "seconds": 0.124,
+      "log": "results/exit-reservations-two.log",
+      "command": [
+        "results/obj_exit_reservations_two/Vpact_exit_buffer"
+      ]
+    },
+    {
+      "name": "cache-multi-lint",
+      "seconds": 0.804,
+      "log": "results/cache-multi-lint.log",
+      "command": [
+        "verilator",
+        "--lint-only",
+        "--top-module",
+        "pact_cache_multi",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "rtl/pact_tbe_ram.sv",
+        "rtl/pact_exit_buffer.sv",
+        "rtl/pact_cache_multi.sv"
+      ]
+    },
+    {
+      "name": "cache-multi-icarus",
+      "seconds": 0.022,
+      "log": "results/cache-multi-icarus.log",
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "pact_cache_multi",
+        "-o",
+        "results/cache-multi-elaborated",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "rtl/pact_tbe_ram.sv",
+        "rtl/pact_exit_buffer.sv",
+        "rtl/pact_cache_multi.sv"
+      ]
+    },
+    {
+      "name": "rtl-cache-multi-reserved-build",
+      "seconds": 0.073,
+      "log": "results/rtl-cache-multi-reserved-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_cache_multi",
+        "-GSETS=2",
+        "-GWAYS=4",
+        "-GEXTRA=1",
+        "-GWINDOW_CYCLES=64",
+        "--Mdir",
+        "results/obj_cache_multi_reserved",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "rtl/pact_tbe_ram.sv",
+        "rtl/pact_exit_buffer.sv",
+        "rtl/pact_cache_multi.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_cache_multi.cc",
+        "-CFLAGS",
+        "-std=c++17"
+      ]
+    },
+    {
+      "name": "rtl-cache-multi-reserved",
+      "seconds": 7.373,
+      "log": "results/rtl-cache-multi-reserved.log",
+      "command": [
+        "results/obj_cache_multi_reserved/Vpact_cache_multi"
+      ]
+    },
+    {
+      "name": "rtl-cache-multi-eight-build",
+      "seconds": 0.077,
+      "log": "results/rtl-cache-multi-eight-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_cache_multi",
+        "-GSETS=2",
+        "-GWAYS=4",
+        "-GEXTRA=1",
+        "-GWINDOW_CYCLES=64",
+        "-GRESERVED=0",
+        "--Mdir",
+        "results/obj_cache_multi_eight",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "rtl/pact_tbe_ram.sv",
+        "rtl/pact_exit_buffer.sv",
+        "rtl/pact_cache_multi.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_cache_multi.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_NORMAL_LIMIT=8"
+      ]
+    },
+    {
+      "name": "rtl-cache-multi-eight",
+      "seconds": 7.214,
+      "log": "results/rtl-cache-multi-eight.log",
+      "command": [
+        "results/obj_cache_multi_eight/Vpact_cache_multi"
+      ]
+    },
+    {
+      "name": "rtl-cache-multi-bank5-build",
+      "seconds": 0.082,
+      "log": "results/rtl-cache-multi-bank5-build.log",
+      "command": [
+        "verilator",
+        "--cc",
+        "--exe",
+        "--build",
+        "-j",
+        "2",
+        "--public-flat-rw",
+        "--top-module",
+        "pact_cache_multi",
+        "-GSETS=2",
+        "-GWAYS=4",
+        "-GEXTRA=1",
+        "-GWINDOW_CYCLES=64",
+        "-GBANK_BITS=3",
+        "-GBANK_ID=5",
+        "--Mdir",
+        "results/obj_cache_multi_bank5",
+        "rtl/pact_data_pkg.sv",
+        "rtl/pact_array.sv",
+        "rtl/pact_manager.sv",
+        "rtl/pact_predictor.sv",
+        "rtl/pact_sampler.sv",
+        "rtl/pact_bank.sv",
+        "rtl/pact_cache_data.sv",
+        "rtl/pact_tbe_ram.sv",
+        "rtl/pact_exit_buffer.sv",
+        "rtl/pact_cache_multi.sv",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_cache_multi.cc",
+        "-CFLAGS",
+        "-std=c++17 -DPACT_MULTI_BANK_BITS=3 -DPACT_MULTI_BANK_ID=5"
+      ]
+    },
+    {
+      "name": "rtl-cache-multi-bank5",
+      "seconds": 7.325,
+      "log": "results/rtl-cache-multi-bank5.log",
+      "command": [
+        "results/obj_cache_multi_bank5/Vpact_cache_multi"
+      ]
+    },
+    {
+      "name": "gem5-retirement-hybrid",
+      "seconds": 0.214,
+      "log": "results/gem5-retirement-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/retirement_probe.py"
+      ]
+    },
+    {
+      "name": "retirement-check-hybrid",
+      "seconds": 0.023,
+      "log": "results/retirement-check-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_retirement.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-retirement-hybrid.log"
+      ]
+    },
+    {
+      "name": "retirement-trace-hybrid",
+      "seconds": 0.026,
+      "log": "results/retirement-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-hybrid"
+      ]
+    },
+    {
+      "name": "gem5-retirement-owner-first",
+      "seconds": 0.218,
+      "log": "results/gem5-retirement-owner-first.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-owner-first",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/retirement_probe.py",
+        "--owner-first"
+      ]
+    },
+    {
+      "name": "retirement-check-owner-first",
+      "seconds": 0.023,
+      "log": "results/retirement-check-owner-first.log",
+      "command": [
+        "python3",
+        "tests/check_retirement.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-owner-first",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-retirement-owner-first.log"
+      ]
+    },
+    {
+      "name": "retirement-trace-owner-first",
+      "seconds": 0.024,
+      "log": "results/retirement-trace-owner-first.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-owner-first"
+      ]
+    },
+    {
+      "name": "gem5-retirement-pair",
+      "seconds": 0.222,
+      "log": "results/gem5-retirement-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/retirement_probe.py",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "retirement-check-pair",
+      "seconds": 0.025,
+      "log": "results/retirement-check-pair.log",
+      "command": [
+        "python3",
+        "tests/check_retirement.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-retirement-pair.log"
+      ]
+    },
+    {
+      "name": "retirement-trace-pair",
+      "seconds": 0.026,
+      "log": "results/retirement-trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-pair"
+      ]
+    },
+    {
+      "name": "gem5-retirement-pair-owner-first",
+      "seconds": 0.216,
+      "log": "results/gem5-retirement-pair-owner-first.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-pair-owner-first",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/retirement_probe.py",
+        "--pair-only",
+        "--owner-first"
+      ]
+    },
+    {
+      "name": "retirement-check-pair-owner-first",
+      "seconds": 0.023,
+      "log": "results/retirement-check-pair-owner-first.log",
+      "command": [
+        "python3",
+        "tests/check_retirement.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-pair-owner-first",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-retirement-pair-owner-first.log"
+      ]
+    },
+    {
+      "name": "retirement-trace-pair-owner-first",
+      "seconds": 0.024,
+      "log": "results/retirement-trace-pair-owner-first.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-pair-owner-first"
+      ]
+    },
+    {
+      "name": "gem5-retirement-single-zero",
+      "seconds": 0.225,
+      "log": "results/gem5-retirement-single-zero.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-single-zero",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/retirement_probe.py",
+        "--fault-bit",
+        "0"
+      ]
+    },
+    {
+      "name": "retirement-check-single-zero",
+      "seconds": 0.022,
+      "log": "results/retirement-check-single-zero.log",
+      "command": [
+        "python3",
+        "tests/check_retirement.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-single-zero",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-retirement-single-zero.log"
+      ]
+    },
+    {
+      "name": "retirement-trace-single-zero",
+      "seconds": 0.025,
+      "log": "results/retirement-trace-single-zero.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-single-zero"
+      ]
+    },
+    {
+      "name": "gem5-retirement-single-last",
+      "seconds": 0.23,
+      "log": "results/gem5-retirement-single-last.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-single-last",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/retirement_probe.py",
+        "--fault-bit",
+        "575",
+        "--owner-first"
+      ]
+    },
+    {
+      "name": "retirement-check-single-last",
+      "seconds": 0.023,
+      "log": "results/retirement-check-single-last.log",
+      "command": [
+        "python3",
+        "tests/check_retirement.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-single-last",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-retirement-single-last.log"
+      ]
+    },
+    {
+      "name": "retirement-trace-single-last",
+      "seconds": 0.026,
+      "log": "results/retirement-trace-single-last.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/retirement-single-last"
+      ]
+    },
+    {
+      "name": "retirement-negative",
+      "seconds": 7.799,
+      "log": "results/retirement-negative.log",
+      "command": [
+        "python3",
+        "tests/check_retirement_negative.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "gem5-release-hs-main",
+      "seconds": 0.225,
+      "log": "results/gem5-release-hs-main.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-hs-main",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/release_probe.py"
+      ]
+    },
+    {
+      "name": "release-check-hs-main",
+      "seconds": 0.023,
+      "log": "results/release-check-hs-main.log",
+      "command": [
+        "python3",
+        "tests/check_release.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-hs-main",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-release-hs-main.log"
+      ]
+    },
+    {
+      "name": "release-trace-hs-main",
+      "seconds": 0.025,
+      "log": "results/release-trace-hs-main.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-hs-main"
+      ]
+    },
+    {
+      "name": "gem5-release-hs-side",
+      "seconds": 0.23,
+      "log": "results/gem5-release-hs-side.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-hs-side",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/release_probe.py",
+        "--release-side"
+      ]
+    },
+    {
+      "name": "release-check-hs-side",
+      "seconds": 0.024,
+      "log": "results/release-check-hs-side.log",
+      "command": [
+        "python3",
+        "tests/check_release.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-hs-side",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-release-hs-side.log"
+      ]
+    },
+    {
+      "name": "release-trace-hs-side",
+      "seconds": 0.025,
+      "log": "results/release-trace-hs-side.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-hs-side"
+      ]
+    },
+    {
+      "name": "gem5-release-pair",
+      "seconds": 0.226,
+      "log": "results/gem5-release-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/release_probe.py",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "release-check-pair",
+      "seconds": 0.022,
+      "log": "results/release-check-pair.log",
+      "command": [
+        "python3",
+        "tests/check_release.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-release-pair.log"
+      ]
+    },
+    {
+      "name": "release-trace-pair",
+      "seconds": 0.023,
+      "log": "results/release-trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/release-pair"
+      ]
+    },
+    {
+      "name": "release-negative",
+      "seconds": 10.127,
+      "log": "results/release-negative.log",
+      "command": [
+        "python3",
+        "tests/check_release_negative.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "address-boundary",
+      "seconds": 1.524,
+      "log": "results/address-boundary.log",
+      "command": [
+        "python3",
+        "tests/check_address_boundary.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "gem5-ruby-native-llc-2",
+      "seconds": 7.719,
+      "log": "results/gem5-ruby-native-llc-2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-native-llc-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--num-cpus",
+        "2",
+        "--native-sets",
+        "4",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-native-llc-2-check",
+      "seconds": 0.525,
+      "log": "results/ruby-native-llc-2-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_native_llc.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-native-llc-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-native-llc-2.log",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-native-llc-2-trace",
+      "seconds": 2.258,
+      "log": "results/ruby-native-llc-2-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-native-llc-2"
+      ]
+    },
+    {
+      "name": "gem5-ruby-native-llc-8",
+      "seconds": 8.762,
+      "log": "results/gem5-ruby-native-llc-8.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-native-llc-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--num-cpus",
+        "8",
+        "--native-sets",
+        "2",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-native-llc-8-check",
+      "seconds": 0.537,
+      "log": "results/ruby-native-llc-8-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_native_llc.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-native-llc-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-native-llc-8.log",
+        "8"
+      ]
+    },
+    {
+      "name": "ruby-native-llc-8-trace",
+      "seconds": 2.077,
+      "log": "results/ruby-native-llc-8-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-native-llc-8"
+      ]
+    },
+    {
+      "name": "gem5-ruby-hybrid-llc-2",
+      "seconds": 7.638,
+      "log": "results/gem5-ruby-hybrid-llc-2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--hybrid",
+        "--num-cpus",
+        "2",
+        "--native-sets",
+        "2",
+        "--native-ways",
+        "2",
+        "--native-extra-tags",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-2-check",
+      "seconds": 0.21,
+      "log": "results/ruby-hybrid-llc-2-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-hybrid-llc-2.log"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-2-trace",
+      "seconds": 2.472,
+      "log": "results/ruby-hybrid-llc-2-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2"
+      ]
+    },
+    {
+      "name": "gem5-ruby-hybrid-llc-2-finite2",
+      "seconds": 8.111,
+      "log": "results/gem5-ruby-hybrid-llc-2-finite2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--hybrid",
+        "--num-cpus",
+        "2",
+        "--native-sets",
+        "2",
+        "--native-ways",
+        "2",
+        "--native-extra-tags",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-2-finite2-check",
+      "seconds": 0.223,
+      "log": "results/ruby-hybrid-llc-2-finite2-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-hybrid-llc-2-finite2.log",
+        "--require-finite",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-2-finite2-trace",
+      "seconds": 2.277,
+      "log": "results/ruby-hybrid-llc-2-finite2-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2-finite2"
+      ]
+    },
+    {
+      "name": "gem5-ruby-hybrid-llc-2-finite4",
+      "seconds": 7.919,
+      "log": "results/gem5-ruby-hybrid-llc-2-finite4.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2-finite4",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--hybrid",
+        "--num-cpus",
+        "2",
+        "--native-sets",
+        "2",
+        "--native-ways",
+        "2",
+        "--native-extra-tags",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "4"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-2-finite4-check",
+      "seconds": 0.215,
+      "log": "results/ruby-hybrid-llc-2-finite4-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2-finite4",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-hybrid-llc-2-finite4.log",
+        "--require-finite",
+        "4"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-2-finite4-trace",
+      "seconds": 2.446,
+      "log": "results/ruby-hybrid-llc-2-finite4-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-2-finite4"
+      ]
+    },
+    {
+      "name": "gem5-ruby-hybrid-llc-8",
+      "seconds": 8.309,
+      "log": "results/gem5-ruby-hybrid-llc-8.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--hybrid",
+        "--num-cpus",
+        "8",
+        "--native-sets",
+        "2",
+        "--native-ways",
+        "2",
+        "--native-extra-tags",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-8-check",
+      "seconds": 0.196,
+      "log": "results/ruby-hybrid-llc-8-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-hybrid-llc-8.log"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-8-trace",
+      "seconds": 2.206,
+      "log": "results/ruby-hybrid-llc-8-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8"
+      ]
+    },
+    {
+      "name": "gem5-ruby-hybrid-llc-8-finite2",
+      "seconds": 11.239,
+      "log": "results/gem5-ruby-hybrid-llc-8-finite2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--hybrid",
+        "--num-cpus",
+        "8",
+        "--native-sets",
+        "2",
+        "--native-ways",
+        "2",
+        "--native-extra-tags",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-8-finite2-check",
+      "seconds": 0.225,
+      "log": "results/ruby-hybrid-llc-8-finite2-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-hybrid-llc-8-finite2.log",
+        "--require-finite",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-8-finite2-trace",
+      "seconds": 2.062,
+      "log": "results/ruby-hybrid-llc-8-finite2-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8-finite2"
+      ]
+    },
+    {
+      "name": "gem5-ruby-hybrid-llc-8-finite4",
+      "seconds": 10.838,
+      "log": "results/gem5-ruby-hybrid-llc-8-finite4.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8-finite4",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--hybrid",
+        "--num-cpus",
+        "8",
+        "--native-sets",
+        "2",
+        "--native-ways",
+        "2",
+        "--native-extra-tags",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "4"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-8-finite4-check",
+      "seconds": 0.229,
+      "log": "results/ruby-hybrid-llc-8-finite4-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8-finite4",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-hybrid-llc-8-finite4.log",
+        "--require-finite",
+        "4"
+      ]
+    },
+    {
+      "name": "ruby-hybrid-llc-8-finite4-trace",
+      "seconds": 2.047,
+      "log": "results/ruby-hybrid-llc-8-finite4-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8-finite4"
+      ]
+    },
+    {
+      "name": "gem5-ruby-coherent-hs",
+      "seconds": 0.718,
+      "log": "results/gem5-ruby-coherent-hs.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-hs",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--coherent-training",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-coherent-hs-check",
+      "seconds": 0.036,
+      "log": "results/ruby-coherent-hs-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-hs",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-coherent-hs.log",
+        "--require-shared"
+      ]
+    },
+    {
+      "name": "ruby-coherent-hs-trace",
+      "seconds": 0.04,
+      "log": "results/ruby-coherent-hs-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-hs"
+      ]
+    },
+    {
+      "name": "gem5-ruby-coherent-two-victims",
+      "seconds": 0.735,
+      "log": "results/gem5-ruby-coherent-two-victims.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--coherent-two-victims",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-coherent-two-victims-check",
+      "seconds": 0.032,
+      "log": "results/ruby-coherent-two-victims-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-coherent-two-victims.log",
+        "--require-two-victims"
+      ]
+    },
+    {
+      "name": "ruby-coherent-two-victims-trace",
+      "seconds": 0.039,
+      "log": "results/ruby-coherent-two-victims-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims"
+      ]
+    },
+    {
+      "name": "gem5-ruby-coherent-two-victims-finite2",
+      "seconds": 0.723,
+      "log": "results/gem5-ruby-coherent-two-victims-finite2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--coherent-two-victims",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-coherent-two-victims-finite2-check",
+      "seconds": 0.032,
+      "log": "results/ruby-coherent-two-victims-finite2-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-coherent-two-victims-finite2.log",
+        "--require-two-victims",
+        "--require-finite",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-coherent-two-victims-finite2-trace",
+      "seconds": 0.04,
+      "log": "results/ruby-coherent-two-victims-finite2-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite2"
+      ]
+    },
+    {
+      "name": "gem5-ruby-coherent-two-victims-finite4",
+      "seconds": 0.725,
+      "log": "results/gem5-ruby-coherent-two-victims-finite4.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite4",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--coherent-two-victims",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "4"
+      ]
+    },
+    {
+      "name": "ruby-coherent-two-victims-finite4-check",
+      "seconds": 0.039,
+      "log": "results/ruby-coherent-two-victims-finite4-check.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_hybrid_transport.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite4",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-coherent-two-victims-finite4.log",
+        "--require-two-victims",
+        "--require-finite",
+        "4"
+      ]
+    },
+    {
+      "name": "ruby-coherent-two-victims-finite4-trace",
+      "seconds": 0.04,
+      "log": "results/ruby-coherent-two-victims-finite4-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite4"
+      ]
+    },
+    {
+      "name": "gem5-ruby-coherent-functional",
+      "seconds": 0.728,
+      "log": "results/gem5-ruby-coherent-functional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-functional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--coherent-functional",
+        "--mem-size",
+        "1MiB"
+      ]
+    },
+    {
+      "name": "ruby-coherent-functional-check",
+      "seconds": 0.028,
+      "log": "results/ruby-coherent-functional-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_functional.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-functional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-coherent-functional.log"
+      ]
+    },
+    {
+      "name": "ruby-coherent-functional-trace",
+      "seconds": 0.041,
+      "log": "results/ruby-coherent-functional-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-functional"
+      ]
+    },
+    {
+      "name": "gem5-ruby-coherent-functional-finite2",
+      "seconds": 0.722,
+      "log": "results/gem5-ruby-coherent-functional-finite2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-functional-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py",
+        "--coherent-functional",
+        "--mem-size",
+        "1MiB",
+        "--finite-buffers",
+        "2"
+      ]
+    },
+    {
+      "name": "ruby-coherent-functional-finite2-check",
+      "seconds": 0.026,
+      "log": "results/ruby-coherent-functional-finite2-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_functional.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-functional-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-coherent-functional-finite2.log"
+      ]
+    },
+    {
+      "name": "ruby-coherent-functional-finite2-trace",
+      "seconds": 0.042,
+      "log": "results/ruby-coherent-functional-finite2-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-functional-finite2"
+      ]
+    },
+    {
+      "name": "coherent-functional-negative",
+      "seconds": 1.657,
+      "log": "results/coherent-functional-negative.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_functional_negative.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "coherent-warm-checkpoint",
+      "seconds": 1.579,
+      "log": "results/coherent-warm-checkpoint.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_checkpoint.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "coherent-warm-checkpoint-trace",
+      "seconds": 0.037,
+      "log": "results/coherent-warm-checkpoint-trace.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-warm-restored"
+      ]
+    },
+    {
+      "name": "gem5-ruby-data-hybrid",
+      "seconds": 0.247,
+      "log": "results/gem5-ruby-data-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_data_probe.py"
+      ]
+    },
+    {
+      "name": "ruby-data-check-hybrid",
+      "seconds": 0.025,
+      "log": "results/ruby-data-check-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_data.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-data-hybrid.log"
+      ]
+    },
+    {
+      "name": "ruby-data-trace-hybrid",
+      "seconds": 0.088,
+      "log": "results/ruby-data-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-hybrid"
+      ]
+    },
+    {
+      "name": "gem5-ruby-data-pair",
+      "seconds": 0.249,
+      "log": "results/gem5-ruby-data-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_data_probe.py",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "ruby-data-check-pair",
+      "seconds": 0.025,
+      "log": "results/ruby-data-check-pair.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_data.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-data-pair.log"
+      ]
+    },
+    {
+      "name": "ruby-data-trace-pair",
+      "seconds": 0.083,
+      "log": "results/ruby-data-trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-pair"
+      ]
+    },
+    {
+      "name": "gem5-ruby-data-fractional",
+      "seconds": 0.254,
+      "log": "results/gem5-ruby-data-fractional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_data_probe.py",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "ruby-data-check-fractional",
+      "seconds": 0.025,
+      "log": "results/ruby-data-check-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_data.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-data-fractional.log"
+      ]
+    },
+    {
+      "name": "ruby-data-trace-fractional",
+      "seconds": 0.092,
+      "log": "results/ruby-data-trace-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-data-fractional"
+      ]
+    },
+    {
+      "name": "ruby-data-negative",
+      "seconds": 7.852,
+      "log": "results/ruby-data-negative.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_data_negative.py"
+      ]
+    },
+    {
+      "name": "gem5-ruby-pact-control-2",
+      "seconds": 0.867,
+      "log": "results/gem5-ruby-pact-control-2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-pact-control-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_pact_control_probe.py",
+        "--num-cpus",
+        "2",
+        "--num-l2caches",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--sys-clock",
+        "1GHz",
+        "--ruby-clock",
+        "1GHz",
+        "--abs-max-tick",
+        "5000000"
+      ]
+    },
+    {
+      "name": "check-ruby-pact-control-2",
+      "seconds": 0.024,
+      "log": "results/check-ruby-pact-control-2.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_pact_control.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-pact-control-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-pact-control-2.log",
+        "2"
+      ]
+    },
+    {
+      "name": "gem5-ruby-pact-control-8",
+      "seconds": 1.498,
+      "log": "results/gem5-ruby-pact-control-8.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-pact-control-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_pact_control_probe.py",
+        "--num-cpus",
+        "8",
+        "--num-l2caches",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--sys-clock",
+        "1GHz",
+        "--ruby-clock",
+        "1GHz",
+        "--abs-max-tick",
+        "5000000"
+      ]
+    },
+    {
+      "name": "check-ruby-pact-control-8",
+      "seconds": 0.031,
+      "log": "results/check-ruby-pact-control-8.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_pact_control.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-pact-control-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-pact-control-8.log",
+        "8"
+      ]
+    },
+    {
+      "name": "gem5-ruby-baseline-2",
+      "seconds": 0.86,
+      "log": "results/gem5-ruby-baseline-2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-baseline-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/configs/example/ruby_random_test.py",
+        "--num-cpus",
+        "2",
+        "--num-l2caches",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--sys-clock",
+        "1GHz",
+        "--ruby-clock",
+        "1GHz",
+        "--abs-max-tick",
+        "5000000"
+      ]
+    },
+    {
+      "name": "check-ruby-baseline-2",
+      "seconds": 0.024,
+      "log": "results/check-ruby-baseline-2.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_baseline.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-baseline-2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-baseline-2.log",
+        "2",
+        "50000"
+      ]
+    },
+    {
+      "name": "gem5-ruby-baseline-8",
+      "seconds": 2.726,
+      "log": "results/gem5-ruby-baseline-8.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "--debug-flags=RubyTest",
+        "--debug-start=90000",
+        "--debug-file=trace.log",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-baseline-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_reference_probe.py",
+        "--tester-deadlock-cycles",
+        "100000",
+        "--num-cpus",
+        "8",
+        "--num-l2caches",
+        "1",
+        "--maxloads",
+        "1000",
+        "--mem-size",
+        "1MiB",
+        "--sys-clock",
+        "1GHz",
+        "--ruby-clock",
+        "1GHz",
+        "--abs-max-tick",
+        "5000000"
+      ]
+    },
+    {
+      "name": "check-ruby-baseline-8",
+      "seconds": 0.031,
+      "log": "results/check-ruby-baseline-8.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_baseline.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-baseline-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-baseline-8.log",
+        "8",
+        "100000"
+      ]
+    },
+    {
+      "name": "ruby-original-watchdog-alarm",
+      "seconds": 2.093,
+      "log": "results/ruby-original-watchdog-alarm.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_default_alarm.py"
+      ]
+    },
+    {
+      "name": "ruby-watchdog-progress",
+      "seconds": 0.205,
+      "log": "results/ruby-watchdog-progress.log",
+      "command": [
+        "python3",
+        "tests/check_ruby_watchdog.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-baseline-8-default-alarm.log",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-baseline-8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-ruby-baseline-8.log"
+      ]
+    },
+    {
+      "name": "gem5-cpu-hybrid",
+      "seconds": 21.907,
+      "log": "results/gem5-cpu-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_probe.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe"
+      ]
+    },
+    {
+      "name": "cpu-check-hybrid",
+      "seconds": 0.561,
+      "log": "results/cpu-check-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_cpu_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-hybrid"
+      ]
+    },
+    {
+      "name": "cpu-trace-hybrid",
+      "seconds": 66.963,
+      "log": "results/cpu-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-hybrid"
+      ]
+    },
+    {
+      "name": "cpu-prediction-trace-hybrid",
+      "seconds": 7.942,
+      "log": "results/cpu-prediction-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-hybrid"
+      ]
+    },
+    {
+      "name": "gem5-cpu-pair",
+      "seconds": 11.359,
+      "log": "results/gem5-cpu-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_probe.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "cpu-check-pair",
+      "seconds": 0.568,
+      "log": "results/cpu-check-pair.log",
+      "command": [
+        "python3",
+        "tests/check_cpu_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-pair"
+      ]
+    },
+    {
+      "name": "cpu-trace-pair",
+      "seconds": 67.814,
+      "log": "results/cpu-trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-pair"
+      ]
+    },
+    {
+      "name": "gem5-cpu-no-delta",
+      "seconds": 21.226,
+      "log": "results/gem5-cpu-no-delta.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_probe.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--no-delta"
+      ]
+    },
+    {
+      "name": "cpu-check-no-delta",
+      "seconds": 0.582,
+      "log": "results/cpu-check-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_cpu_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-no-delta"
+      ]
+    },
+    {
+      "name": "cpu-trace-no-delta",
+      "seconds": 66.988,
+      "log": "results/cpu-trace-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-no-delta"
+      ]
+    },
+    {
+      "name": "cpu-prediction-trace-no-delta",
+      "seconds": 8.132,
+      "log": "results/cpu-prediction-trace-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-no-delta"
+      ]
+    },
+    {
+      "name": "gem5-cpu-fractional",
+      "seconds": 21.377,
+      "log": "results/gem5-cpu-fractional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_probe.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "cpu-check-fractional",
+      "seconds": 0.553,
+      "log": "results/cpu-check-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_cpu_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-fractional"
+      ]
+    },
+    {
+      "name": "cpu-trace-fractional",
+      "seconds": 66.559,
+      "log": "results/cpu-trace-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-fractional"
+      ]
+    },
+    {
+      "name": "cpu-prediction-trace-fractional",
+      "seconds": 8.037,
+      "log": "results/cpu-prediction-trace-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-fractional"
+      ]
+    },
+    {
+      "name": "coherent-cpu-reference",
+      "seconds": 1.044,
+      "log": "results/coherent-cpu-reference.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-reference",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--policy",
+        "reference"
+      ]
+    },
+    {
+      "name": "coherent-cpu-reference-check",
+      "seconds": 0.033,
+      "log": "results/coherent-cpu-reference-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-reference",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-reference.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-pair",
+      "seconds": 1.213,
+      "log": "results/coherent-cpu-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--policy",
+        "pair"
+      ]
+    },
+    {
+      "name": "coherent-cpu-pair-check",
+      "seconds": 0.076,
+      "log": "results/coherent-cpu-pair-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-pair.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-pair-resource",
+      "seconds": 0.29,
+      "log": "results/coherent-cpu-pair-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-pair"
+      ]
+    },
+    {
+      "name": "coherent-cpu-hybrid",
+      "seconds": 1.544,
+      "log": "results/coherent-cpu-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe"
+      ]
+    },
+    {
+      "name": "coherent-cpu-hybrid-check",
+      "seconds": 0.072,
+      "log": "results/coherent-cpu-hybrid-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-hybrid.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-hybrid-resource",
+      "seconds": 0.306,
+      "log": "results/coherent-cpu-hybrid-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-hybrid"
+      ]
+    },
+    {
+      "name": "coherent-cpu-hybrid-predictor",
+      "seconds": 0.198,
+      "log": "results/coherent-cpu-hybrid-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-hybrid"
+      ]
+    },
+    {
+      "name": "coherent-cpu-no-delta",
+      "seconds": 1.512,
+      "log": "results/coherent-cpu-no-delta.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--no-delta"
+      ]
+    },
+    {
+      "name": "coherent-cpu-no-delta-check",
+      "seconds": 0.07,
+      "log": "results/coherent-cpu-no-delta-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-no-delta.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-no-delta-resource",
+      "seconds": 0.297,
+      "log": "results/coherent-cpu-no-delta-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-no-delta"
+      ]
+    },
+    {
+      "name": "coherent-cpu-no-delta-predictor",
+      "seconds": 0.206,
+      "log": "results/coherent-cpu-no-delta-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-no-delta"
+      ]
+    },
+    {
+      "name": "coherent-cpu-finite2",
+      "seconds": 1.553,
+      "log": "results/coherent-cpu-finite2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--finite-buffers",
+        "2"
+      ]
+    },
+    {
+      "name": "coherent-cpu-finite2-check",
+      "seconds": 0.073,
+      "log": "results/coherent-cpu-finite2-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-finite2.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-finite2-resource",
+      "seconds": 0.307,
+      "log": "results/coherent-cpu-finite2-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-finite2"
+      ]
+    },
+    {
+      "name": "coherent-cpu-finite2-predictor",
+      "seconds": 0.216,
+      "log": "results/coherent-cpu-finite2-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-finite2"
+      ]
+    },
+    {
+      "name": "coherent-cpu-fractional",
+      "seconds": 1.521,
+      "log": "results/coherent-cpu-fractional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "coherent-cpu-fractional-check",
+      "seconds": 0.071,
+      "log": "results/coherent-cpu-fractional-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-fractional.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-fractional-resource",
+      "seconds": 0.3,
+      "log": "results/coherent-cpu-fractional-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-fractional"
+      ]
+    },
+    {
+      "name": "coherent-cpu-fractional-predictor",
+      "seconds": 0.197,
+      "log": "results/coherent-cpu-fractional-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-fractional"
+      ]
+    },
+    {
+      "name": "coherent-cpu-bank8",
+      "seconds": 2.38,
+      "log": "results/coherent-cpu-bank8.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-bank8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe",
+        "--native-banks",
+        "8",
+        "--native-sets",
+        "2"
+      ]
+    },
+    {
+      "name": "coherent-cpu-bank8-check",
+      "seconds": 0.069,
+      "log": "results/coherent-cpu-bank8-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-bank8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-bank8.log"
+      ]
+    },
+    {
+      "name": "coherent-cpu-bank8-resource",
+      "seconds": 0.311,
+      "log": "results/coherent-cpu-bank8-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-bank8"
+      ]
+    },
+    {
+      "name": "coherent-cpu-bank8-predictor",
+      "seconds": 0.893,
+      "log": "results/coherent-cpu-bank8-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/coherent-cpu-bank8"
+      ]
+    },
+    {
+      "name": "coherent-cpu-initial-binding-negative",
+      "seconds": 1.54,
+      "log": "results/coherent-cpu-initial-binding-negative.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu_initial_negative.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "shared-cpu-reference",
+      "seconds": 2.909,
+      "log": "results/shared-cpu-reference.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-reference",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2",
+        "--policy",
+        "reference"
+      ]
+    },
+    {
+      "name": "shared-cpu-reference-check",
+      "seconds": 0.034,
+      "log": "results/shared-cpu-reference-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-reference",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-reference.log"
+      ]
+    },
+    {
+      "name": "shared-cpu-pair",
+      "seconds": 5.27,
+      "log": "results/shared-cpu-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2",
+        "--policy",
+        "pair"
+      ]
+    },
+    {
+      "name": "shared-cpu-pair-check",
+      "seconds": 0.979,
+      "log": "results/shared-cpu-pair-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-pair.log"
+      ]
+    },
+    {
+      "name": "shared-cpu-pair-resource",
+      "seconds": 4.716,
+      "log": "results/shared-cpu-pair-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-pair"
+      ]
+    },
+    {
+      "name": "shared-cpu-hybrid",
+      "seconds": 6.145,
+      "log": "results/shared-cpu-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2"
+      ]
+    },
+    {
+      "name": "shared-cpu-hybrid-check",
+      "seconds": 0.813,
+      "log": "results/shared-cpu-hybrid-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-hybrid.log",
+        "--require-hs"
+      ]
+    },
+    {
+      "name": "shared-cpu-hybrid-resource",
+      "seconds": 4.155,
+      "log": "results/shared-cpu-hybrid-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-hybrid"
+      ]
+    },
+    {
+      "name": "shared-cpu-hybrid-predictor",
+      "seconds": 0.713,
+      "log": "results/shared-cpu-hybrid-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-hybrid"
+      ]
+    },
+    {
+      "name": "shared-cpu-no-delta",
+      "seconds": 6.126,
+      "log": "results/shared-cpu-no-delta.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2",
+        "--no-delta"
+      ]
+    },
+    {
+      "name": "shared-cpu-no-delta-check",
+      "seconds": 0.814,
+      "log": "results/shared-cpu-no-delta-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-no-delta.log"
+      ]
+    },
+    {
+      "name": "shared-cpu-no-delta-resource",
+      "seconds": 4.104,
+      "log": "results/shared-cpu-no-delta-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-no-delta"
+      ]
+    },
+    {
+      "name": "shared-cpu-no-delta-predictor",
+      "seconds": 0.698,
+      "log": "results/shared-cpu-no-delta-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-no-delta"
+      ]
+    },
+    {
+      "name": "shared-cpu-finite2",
+      "seconds": 6.128,
+      "log": "results/shared-cpu-finite2.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2",
+        "--finite-buffers",
+        "2"
+      ]
+    },
+    {
+      "name": "shared-cpu-finite2-check",
+      "seconds": 0.821,
+      "log": "results/shared-cpu-finite2-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-finite2",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-finite2.log",
+        "--require-hs"
+      ]
+    },
+    {
+      "name": "shared-cpu-finite2-resource",
+      "seconds": 4.136,
+      "log": "results/shared-cpu-finite2-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-finite2"
+      ]
+    },
+    {
+      "name": "shared-cpu-finite2-predictor",
+      "seconds": 0.678,
+      "log": "results/shared-cpu-finite2-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-finite2"
+      ]
+    },
+    {
+      "name": "shared-cpu-fractional",
+      "seconds": 6.089,
+      "log": "results/shared-cpu-fractional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "shared-cpu-fractional-check",
+      "seconds": 0.8,
+      "log": "results/shared-cpu-fractional-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-fractional.log"
+      ]
+    },
+    {
+      "name": "shared-cpu-fractional-resource",
+      "seconds": 4.056,
+      "log": "results/shared-cpu-fractional-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-fractional"
+      ]
+    },
+    {
+      "name": "shared-cpu-fractional-predictor",
+      "seconds": 0.672,
+      "log": "results/shared-cpu-fractional-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-fractional"
+      ]
+    },
+    {
+      "name": "shared-cpu-bank8",
+      "seconds": 9.188,
+      "log": "results/shared-cpu-bank8.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-bank8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_coherent.py",
+        "--binary",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_shared",
+        "--workload",
+        "shared",
+        "--num-cpus",
+        "2",
+        "--native-banks",
+        "8",
+        "--native-sets",
+        "2"
+      ]
+    },
+    {
+      "name": "shared-cpu-bank8-check",
+      "seconds": 0.811,
+      "log": "results/shared-cpu-bank8-check.log",
+      "command": [
+        "python3",
+        "tests/check_coherent_cpu.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-bank8",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-bank8.log"
+      ]
+    },
+    {
+      "name": "shared-cpu-bank8-resource",
+      "seconds": 4.096,
+      "log": "results/shared-cpu-bank8-resource.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-bank8"
+      ]
+    },
+    {
+      "name": "shared-cpu-bank8-predictor",
+      "seconds": 3.016,
+      "log": "results/shared-cpu-bank8-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/shared-cpu-bank8"
+      ]
+    },
+    {
+      "name": "clone-authority-negative-check",
+      "seconds": 3.557,
+      "log": "results/clone-authority-negative-check.log",
+      "command": [
+        "python3",
+        "tests/check_clone_authority_negative.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "gem5-atomic-pair",
+      "seconds": 0.248,
+      "log": "results/gem5-atomic-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "atomic-check-pair",
+      "seconds": 0.033,
+      "log": "results/atomic-check-pair.log",
+      "command": [
+        "python3",
+        "tests/check_atomic_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-atomic-pair.log"
+      ]
+    },
+    {
+      "name": "atomic-trace-pair",
+      "seconds": 0.142,
+      "log": "results/atomic-trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-pair"
+      ]
+    },
+    {
+      "name": "gem5-atomic-hybrid",
+      "seconds": 0.264,
+      "log": "results/gem5-atomic-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py"
+      ]
+    },
+    {
+      "name": "atomic-check-hybrid",
+      "seconds": 0.038,
+      "log": "results/atomic-check-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_atomic_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-atomic-hybrid.log"
+      ]
+    },
+    {
+      "name": "atomic-trace-hybrid",
+      "seconds": 0.168,
+      "log": "results/atomic-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-hybrid"
+      ]
+    },
+    {
+      "name": "atomic-prediction-trace-hybrid",
+      "seconds": 0.026,
+      "log": "results/atomic-prediction-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-hybrid"
+      ]
+    },
+    {
+      "name": "gem5-atomic-no-delta",
+      "seconds": 0.254,
+      "log": "results/gem5-atomic-no-delta.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py",
+        "--no-delta"
+      ]
+    },
+    {
+      "name": "atomic-check-no-delta",
+      "seconds": 0.039,
+      "log": "results/atomic-check-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_atomic_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-atomic-no-delta.log"
+      ]
+    },
+    {
+      "name": "atomic-trace-no-delta",
+      "seconds": 0.157,
+      "log": "results/atomic-trace-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-no-delta"
+      ]
+    },
+    {
+      "name": "atomic-prediction-trace-no-delta",
+      "seconds": 0.026,
+      "log": "results/atomic-prediction-trace-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-no-delta"
+      ]
+    },
+    {
+      "name": "gem5-atomic-fractional",
+      "seconds": 0.25,
+      "log": "results/gem5-atomic-fractional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "atomic-check-fractional",
+      "seconds": 0.041,
+      "log": "results/atomic-check-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_atomic_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-atomic-fractional.log"
+      ]
+    },
+    {
+      "name": "atomic-trace-fractional",
+      "seconds": 0.155,
+      "log": "results/atomic-trace-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-fractional"
+      ]
+    },
+    {
+      "name": "atomic-prediction-trace-fractional",
+      "seconds": 0.024,
+      "log": "results/atomic-prediction-trace-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-fractional"
+      ]
+    },
+    {
+      "name": "gem5-atomic-direct",
+      "seconds": 0.246,
+      "log": "results/gem5-atomic-direct.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py",
+        "--direct"
+      ]
+    },
+    {
+      "name": "atomic-check-direct",
+      "seconds": 0.043,
+      "log": "results/atomic-check-direct.log",
+      "command": [
+        "python3",
+        "tests/check_atomic_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-atomic-direct.log"
+      ]
+    },
+    {
+      "name": "atomic-trace-direct",
+      "seconds": 0.153,
+      "log": "results/atomic-trace-direct.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct"
+      ]
+    },
+    {
+      "name": "atomic-prediction-trace-direct",
+      "seconds": 0.024,
+      "log": "results/atomic-prediction-trace-direct.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct"
+      ]
+    },
+    {
+      "name": "gem5-atomic-direct-slow",
+      "seconds": 0.243,
+      "log": "results/gem5-atomic-direct-slow.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct-slow",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py",
+        "--direct",
+        "--rmw-cycles",
+        "3"
+      ]
+    },
+    {
+      "name": "atomic-check-direct-slow",
+      "seconds": 0.04,
+      "log": "results/atomic-check-direct-slow.log",
+      "command": [
+        "python3",
+        "tests/check_atomic_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct-slow",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-atomic-direct-slow.log"
+      ]
+    },
+    {
+      "name": "atomic-trace-direct-slow",
+      "seconds": 0.158,
+      "log": "results/atomic-trace-direct-slow.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct-slow"
+      ]
+    },
+    {
+      "name": "atomic-prediction-trace-direct-slow",
+      "seconds": 0.024,
+      "log": "results/atomic-prediction-trace-direct-slow.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-direct-slow"
+      ]
+    },
+    {
+      "name": "gem5-pipeline-burst-hybrid",
+      "seconds": 0.214,
+      "log": "results/gem5-pipeline-burst-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pipeline-burst-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/pipeline_burst.py"
+      ]
+    },
+    {
+      "name": "check-pipeline-burst-hybrid",
+      "seconds": 0.026,
+      "log": "results/check-pipeline-burst-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_pipeline_burst.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pipeline-burst-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-pipeline-burst-hybrid.log"
+      ]
+    },
+    {
+      "name": "trace-pipeline-burst-hybrid",
+      "seconds": 0.025,
+      "log": "results/trace-pipeline-burst-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pipeline-burst-hybrid"
+      ]
+    },
+    {
+      "name": "gem5-pipeline-burst-pair",
+      "seconds": 0.217,
+      "log": "results/gem5-pipeline-burst-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pipeline-burst-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/pipeline_burst.py",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "check-pipeline-burst-pair",
+      "seconds": 0.026,
+      "log": "results/check-pipeline-burst-pair.log",
+      "command": [
+        "python3",
+        "tests/check_pipeline_burst.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pipeline-burst-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-pipeline-burst-pair.log"
+      ]
+    },
+    {
+      "name": "trace-pipeline-burst-pair",
+      "seconds": 0.024,
+      "log": "results/trace-pipeline-burst-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pipeline-burst-pair"
+      ]
+    },
+    {
+      "name": "gem5-rmw-burst-1",
+      "seconds": 0.218,
+      "log": "results/gem5-rmw-burst-1.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-1",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/rmw_burst.py",
+        "--rmw-cycles",
+        "1"
+      ]
+    },
+    {
+      "name": "check-rmw-burst-1",
+      "seconds": 0.021,
+      "log": "results/check-rmw-burst-1.log",
+      "command": [
+        "python3",
+        "tests/check_rmw_burst.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-1",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-rmw-burst-1.log"
+      ]
+    },
+    {
+      "name": "trace-rmw-burst-1",
+      "seconds": 0.024,
+      "log": "results/trace-rmw-burst-1.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-1"
+      ]
+    },
+    {
+      "name": "gem5-rmw-burst-3",
+      "seconds": 0.222,
+      "log": "results/gem5-rmw-burst-3.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-3",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/rmw_burst.py",
+        "--rmw-cycles",
+        "3"
+      ]
+    },
+    {
+      "name": "check-rmw-burst-3",
+      "seconds": 0.022,
+      "log": "results/check-rmw-burst-3.log",
+      "command": [
+        "python3",
+        "tests/check_rmw_burst.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-3",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-rmw-burst-3.log"
+      ]
+    },
+    {
+      "name": "trace-rmw-burst-3",
+      "seconds": 0.026,
+      "log": "results/trace-rmw-burst-3.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-3"
+      ]
+    },
+    {
+      "name": "gem5-rmw-burst-7",
+      "seconds": 0.215,
+      "log": "results/gem5-rmw-burst-7.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-7",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/rmw_burst.py",
+        "--rmw-cycles",
+        "7"
+      ]
+    },
+    {
+      "name": "check-rmw-burst-7",
+      "seconds": 0.021,
+      "log": "results/check-rmw-burst-7.log",
+      "command": [
+        "python3",
+        "tests/check_rmw_burst.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-7",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/gem5-rmw-burst-7.log"
+      ]
+    },
+    {
+      "name": "trace-rmw-burst-7",
+      "seconds": 0.024,
+      "log": "results/trace-rmw-burst-7.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/rmw-burst-7"
+      ]
+    },
+    {
+      "name": "checkpoint-shared-baseline",
+      "seconds": 0.663,
+      "log": "results/checkpoint-shared-baseline.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared",
+        "--checkpoint-at",
+        "6"
+      ]
+    },
+    {
+      "name": "checkpoint-shared-restored",
+      "seconds": 0.664,
+      "log": "results/checkpoint-shared-restored.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared",
+        "--checkpoint-at",
+        "6",
+        "--restore"
+      ]
+    },
+    {
+      "name": "checkpoint-shared-compare",
+      "seconds": 0.623,
+      "log": "results/checkpoint-shared-compare.log",
+      "command": [
+        "python3",
+        "tests/check_checkpoint.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-shared",
+        "--shared"
+      ]
+    },
+    {
+      "name": "checkpoint-delta-baseline",
+      "seconds": 0.656,
+      "log": "results/checkpoint-delta-baseline.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta",
+        "--checkpoint-at",
+        "12"
+      ]
+    },
+    {
+      "name": "checkpoint-delta-restored",
+      "seconds": 0.643,
+      "log": "results/checkpoint-delta-restored.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta",
+        "--checkpoint-at",
+        "12",
+        "--restore"
+      ]
+    },
+    {
+      "name": "checkpoint-delta-compare",
+      "seconds": 0.62,
+      "log": "results/checkpoint-delta-compare.log",
+      "command": [
+        "python3",
+        "tests/check_checkpoint.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-delta",
+        "--delta"
+      ]
+    },
+    {
+      "name": "checkpoint-inflight-baseline",
+      "seconds": 1.362,
+      "log": "results/checkpoint-inflight-baseline.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight",
+        "--inflight",
+        "--sources",
+        "8"
+      ]
+    },
+    {
+      "name": "checkpoint-inflight-restored",
+      "seconds": 1.484,
+      "log": "results/checkpoint-inflight-restored.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight",
+        "--inflight",
+        "--sources",
+        "8",
+        "--restore"
+      ]
+    },
+    {
+      "name": "checkpoint-inflight-compare",
+      "seconds": 3.77,
+      "log": "results/checkpoint-inflight-compare.log",
+      "command": [
+        "python3",
+        "tests/check_checkpoint.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-inflight",
+        "--inflight"
+      ]
+    },
+    {
+      "name": "checkpoint-fractional-baseline",
+      "seconds": 1.37,
+      "log": "results/checkpoint-fractional-baseline.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional",
+        "--inflight",
+        "--sources",
+        "8",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "checkpoint-fractional-restored",
+      "seconds": 1.478,
+      "log": "results/checkpoint-fractional-restored.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/checkpoint_probe.py",
+        "--checkpoint",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional",
+        "--inflight",
+        "--sources",
+        "8",
+        "--memory-latency",
+        "30.125ns",
+        "--restore"
+      ]
+    },
+    {
+      "name": "checkpoint-fractional-compare",
+      "seconds": 3.782,
+      "log": "results/checkpoint-fractional-compare.log",
+      "command": [
+        "python3",
+        "tests/check_checkpoint.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional-baseline",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional-restored",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/checkpoint-fractional",
+        "--inflight"
+      ]
+    },
+    {
+      "name": "rmw-config-rejection",
+      "seconds": 0.395,
+      "log": "results/rmw-config-rejection.log",
+      "command": [
+        "python3",
+        "tests/check_rmw_config.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt"
+      ]
+    },
+    {
+      "name": "gem5-write-probe-pair",
+      "seconds": 0.228,
+      "log": "results/gem5-write-probe-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/write_probe.py"
+      ]
+    },
+    {
+      "name": "write-probe-pair",
+      "seconds": 0.021,
+      "log": "results/write-probe-pair.log",
+      "command": [
+        "python3",
+        "tests/check_write_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-pair"
+      ]
+    },
+    {
+      "name": "write-probe-trace-pair",
+      "seconds": 0.031,
+      "log": "results/write-probe-trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-pair"
+      ]
+    },
+    {
+      "name": "gem5-write-probe-hybrid",
+      "seconds": 0.221,
+      "log": "results/gem5-write-probe-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/write_probe.py",
+        "--hybrid"
+      ]
+    },
+    {
+      "name": "write-probe-hybrid",
+      "seconds": 0.022,
+      "log": "results/write-probe-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_write_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-hybrid"
+      ]
+    },
+    {
+      "name": "write-probe-trace-hybrid",
+      "seconds": 0.038,
+      "log": "results/write-probe-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-hybrid"
+      ]
+    },
+    {
+      "name": "gem5-write-probe-fractional",
+      "seconds": 0.234,
+      "log": "results/gem5-write-probe-fractional.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-fractional",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/write_probe.py",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "write-probe-fractional",
+      "seconds": 0.021,
+      "log": "results/write-probe-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_write_probe.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-fractional"
+      ]
+    },
+    {
+      "name": "write-probe-trace-fractional",
+      "seconds": 0.031,
+      "log": "results/write-probe-trace-fractional.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-fractional"
+      ]
+    },
+    {
+      "name": "gem5-hybrid",
+      "seconds": 1.599,
+      "log": "results/gem5-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/memtest.py",
+        "--loads",
+        "10000"
+      ]
+    },
+    {
+      "name": "gem5-oracle-hybrid",
+      "seconds": 5.006,
+      "log": "results/gem5-oracle-hybrid.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-hybrid",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "20000"
+      ]
+    },
+    {
+      "name": "trace-hybrid",
+      "seconds": 5.473,
+      "log": "results/trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-hybrid"
+      ]
+    },
+    {
+      "name": "prediction-trace-hybrid",
+      "seconds": 2.515,
+      "log": "results/prediction-trace-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-hybrid"
+      ]
+    },
+    {
+      "name": "coverage-hybrid",
+      "seconds": 0.018,
+      "log": "results/coverage-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_coverage.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-hybrid",
+        "--hybrid"
+      ]
+    },
+    {
+      "name": "gem5-pair",
+      "seconds": 1.08,
+      "log": "results/gem5-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/memtest.py",
+        "--loads",
+        "10000",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "gem5-oracle-pair",
+      "seconds": 1.151,
+      "log": "results/gem5-oracle-pair.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-pair",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "20000",
+        "--pair-only"
+      ]
+    },
+    {
+      "name": "trace-pair",
+      "seconds": 4.687,
+      "log": "results/trace-pair.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-pair"
+      ]
+    },
+    {
+      "name": "disabled-predictor-pair",
+      "seconds": 0.02,
+      "log": "results/disabled-predictor-pair.log",
+      "command": [
+        "python3",
+        "tests/check_disabled_predictor.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-pair"
+      ]
+    },
+    {
+      "name": "gem5-no-delta",
+      "seconds": 1.648,
+      "log": "results/gem5-no-delta.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/memtest.py",
+        "--loads",
+        "10000",
+        "--no-delta"
+      ]
+    },
+    {
+      "name": "gem5-oracle-no-delta",
+      "seconds": 4.931,
+      "log": "results/gem5-oracle-no-delta.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-no-delta",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "20000",
+        "--no-delta"
+      ]
+    },
+    {
+      "name": "trace-no-delta",
+      "seconds": 5.411,
+      "log": "results/trace-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-no-delta"
+      ]
+    },
+    {
+      "name": "prediction-trace-no-delta",
+      "seconds": 2.509,
+      "log": "results/prediction-trace-no-delta.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-no-delta"
+      ]
+    },
+    {
+      "name": "gem5-oracle-no-predictor",
+      "seconds": 1.208,
+      "log": "results/gem5-oracle-no-predictor.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-no-predictor",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "20000",
+        "--no-predictor"
+      ]
+    },
+    {
+      "name": "disabled-predictor-hybrid",
+      "seconds": 0.02,
+      "log": "results/disabled-predictor-hybrid.log",
+      "command": [
+        "python3",
+        "tests/check_disabled_predictor.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-no-predictor"
+      ]
+    },
+    {
+      "name": "trace-no-predictor",
+      "seconds": 5.518,
+      "log": "results/trace-no-predictor.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/oracle-no-predictor"
+      ]
+    },
+    {
+      "name": "gem5-concurrent",
+      "seconds": 6.476,
+      "log": "results/gem5-concurrent.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/concurrent",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "10000",
+        "--sources",
+        "8"
+      ]
+    },
+    {
+      "name": "trace-concurrent",
+      "seconds": 24.632,
+      "log": "results/trace-concurrent.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/concurrent",
+        "--require-overlap"
+      ]
+    },
+    {
+      "name": "prediction-trace-concurrent",
+      "seconds": 1.849,
+      "log": "results/prediction-trace-concurrent.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/concurrent"
+      ]
+    },
+    {
+      "name": "coverage-concurrent",
+      "seconds": 0.048,
+      "log": "results/coverage-concurrent.log",
+      "command": [
+        "python3",
+        "tests/check_coverage.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/concurrent",
+        "--concurrent",
+        "--multi-tbe"
+      ]
+    },
+    {
+      "name": "gem5-same-bank",
+      "seconds": 6.09,
+      "log": "results/gem5-same-bank.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/same-bank",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "10000",
+        "--sources",
+        "8",
+        "--same-bank"
+      ]
+    },
+    {
+      "name": "trace-same-bank",
+      "seconds": 24.104,
+      "log": "results/trace-same-bank.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/same-bank"
+      ]
+    },
+    {
+      "name": "prediction-trace-same-bank",
+      "seconds": 1.743,
+      "log": "results/prediction-trace-same-bank.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/same-bank"
+      ]
+    },
+    {
+      "name": "coverage-same-bank",
+      "seconds": 0.044,
+      "log": "results/coverage-same-bank.log",
+      "command": [
+        "python3",
+        "tests/check_coverage.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/same-bank",
+        "--same-bank",
+        "--multi-tbe"
+      ]
+    },
+    {
+      "name": "gem5-saturated",
+      "seconds": 9.336,
+      "log": "results/gem5-saturated.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/saturated",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "2000",
+        "--sources",
+        "64"
+      ]
+    },
+    {
+      "name": "trace-saturated",
+      "seconds": 39.866,
+      "log": "results/trace-saturated.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/saturated"
+      ]
+    },
+    {
+      "name": "prediction-trace-saturated",
+      "seconds": 2.093,
+      "log": "results/prediction-trace-saturated.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/saturated"
+      ]
+    },
+    {
+      "name": "coverage-saturated",
+      "seconds": 0.017,
+      "log": "results/coverage-saturated.log",
+      "command": [
+        "python3",
+        "tests/check_coverage.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/saturated",
+        "--concurrent",
+        "--multi-tbe",
+        "--saturated"
+      ]
+    },
+    {
+      "name": "gem5-fractional-latency",
+      "seconds": 1.424,
+      "log": "results/gem5-fractional-latency.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/fractional-latency",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "2000",
+        "--sources",
+        "8",
+        "--same-bank",
+        "--memory-latency",
+        "30.125ns"
+      ]
+    },
+    {
+      "name": "trace-fractional-latency",
+      "seconds": 4.724,
+      "log": "results/trace-fractional-latency.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/fractional-latency"
+      ]
+    },
+    {
+      "name": "prediction-trace-fractional-latency",
+      "seconds": 0.354,
+      "log": "results/prediction-trace-fractional-latency.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/fractional-latency"
+      ]
+    },
+    {
+      "name": "coverage-fractional-latency",
+      "seconds": 0.018,
+      "log": "results/coverage-fractional-latency.log",
+      "command": [
+        "python3",
+        "tests/check_coverage.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/fractional-latency",
+        "--same-bank",
+        "--multi-tbe"
+      ]
+    },
+    {
+      "name": "gem5-sample-fault-single",
+      "seconds": 0.609,
+      "log": "results/gem5-sample-fault-single.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-single",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "2000",
+        "--sample-fault",
+        "single"
+      ]
+    },
+    {
+      "name": "coverage-sample-fault-single",
+      "seconds": 0.023,
+      "log": "results/coverage-sample-fault-single.log",
+      "command": [
+        "python3",
+        "tests/check_sample_fault.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-single",
+        "single"
+      ]
+    },
+    {
+      "name": "trace-sample-fault-single",
+      "seconds": 0.501,
+      "log": "results/trace-sample-fault-single.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-single"
+      ]
+    },
+    {
+      "name": "prediction-trace-sample-fault-single",
+      "seconds": 0.233,
+      "log": "results/prediction-trace-sample-fault-single.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-single"
+      ]
+    },
+    {
+      "name": "gem5-sample-fault-double",
+      "seconds": 0.739,
+      "log": "results/gem5-sample-fault-double.log",
+      "command": [
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt",
+        "-d",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-double",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/oracle.py",
+        "--operations",
+        "2000",
+        "--sample-fault",
+        "double"
+      ]
+    },
+    {
+      "name": "coverage-sample-fault-double",
+      "seconds": 0.023,
+      "log": "results/coverage-sample-fault-double.log",
+      "command": [
+        "python3",
+        "tests/check_sample_fault.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-double",
+        "double"
+      ]
+    },
+    {
+      "name": "trace-sample-fault-double",
+      "seconds": 0.51,
+      "log": "results/trace-sample-fault-double.log",
+      "command": [
+        "python3",
+        "tests/check_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-double"
+      ]
+    },
+    {
+      "name": "prediction-trace-sample-fault-double",
+      "seconds": 0.241,
+      "log": "results/prediction-trace-sample-fault-double.log",
+      "command": [
+        "python3",
+        "tests/check_predictor_trace.py",
+        "/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/sample-fault-double"
+      ]
+    }
+  ],
+  "gem5_executed": true,
+  "cpu_executed": true,
+  "ruby_interface_executed": true,
+  "timestamp_utc": "2026-10-14T20:47:55.421985+00:00",
+  "unified_ruby_binary": true,
+  "build_identities": {
+    "PACT_RUBY_X86": {
+      "target": "PACT_RUBY_X86",
+      "native_source_fingerprint": "e4aec144656881a9737d04351dd29c4f964dd201f56809940d1721583651533e",
+      "binary_sha256": "41cab7b004f709fc84feaf77ef2ddcecb15c2c869b111521085487a584a264cf",
+      "build_config_sha256": "6a409a9b9c7ca0a205420589a6cd2a03417555e95e71b7ead7b083fbb2e4231d",
+      "upstream_commit": "c8222cc67a399bfc01e8658dd14b30d5bfd634f9",
+      "timestamp_utc": "2026-10-14T20:28:32.414374+00:00"
+    }
+  },
+  "source_fingerprint": "28abfa451de27751a58dcc750773734eace1c2438a4c09bbc3853d8bea2cef2c",
+  "scope": "C++ encoded data/ECC/ownership; RTL data/transactions/victims and standalone protected two-victim retirement contract with advisory dirty-owner output (actual downstream ACK required, not integrated RTL NoC); native packet /x86; --ruby adds actual coherent Pair/Hybrid native LLC, H/S and dirty-owner two-victim recall, finite 2/4-slot buffers/ingress credits, drained coherent functional debug, deterministic single-L2 warm checkpoint with actual H/S/Delta/private-owner/metadata/LRU/native-policy state and identical continuation traces, data API, PACT control-only and official MESI reference; --cpu --ruby adds actual single-CPU and two-CPU clone shared x86 programs through private L1/Ruby/reference/Pair/Hybrid/Delta and physical bank8, real H/S commits and STRICT H programming, a separate actual retirement-reply virtual network and constrained fresh clone initialization with missing/revoked authority negatives; NOT arbitrary in-flight functional/checkpoint, dynamic-process checkpoint, arbitrary topology/LLSC/HTM checkpoint, formal NoC deadlock freedom, full RTL transport, PPA or SPEC"
+}

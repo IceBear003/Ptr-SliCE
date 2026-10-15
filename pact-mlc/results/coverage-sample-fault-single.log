@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "kind": "single",
+  "flipped_bits": [
+    0
+  ],
+  "corrected": 1.0,
+  "discarded": 0.0,
+  "scope": "actual live sample codeword injection, observed ECC behavior; workload data oracle must also pass"
+}

@@ -1,0 +1,43 @@
+{
+  "command_count": 22330,
+  "same_bank_nonoverlap": true,
+  "metadata_commits_and_drops": 8833,
+  "metadata_port_nonoverlap": true,
+  "peak_simultaneous_array_commands": 1,
+  "clock_tick_period": 500,
+  "pipeline": {
+    "status": "passed",
+    "jobs_by_kind": {
+      "0": 6256,
+      "4": 6256,
+      "1": 9994,
+      "2": 266,
+      "5": 1,
+      "3": 1
+    },
+    "input_wait_cycles": 0,
+    "output_wait_cycles": 26261,
+    "peak_input_indexes": 1,
+    "peak_unit_slots": 2,
+    "programs_after_actual_ecc_return": 12336,
+    "finite_input_ii1_output_ii1": true,
+    "scope": "actual native pipeline events; not TBE SRAM port or RTL full-bank equivalence"
+  },
+  "tbe": {
+    "status": "passed",
+    "front_transactions": 6256,
+    "backend_transactions": 15137,
+    "plane_reads": 102627,
+    "plane_writes": 78608,
+    "input_wait_cycles": 630,
+    "peak_queued_accesses": 3,
+    "simultaneous_read_write_plane_edges": 1047,
+    "protected_senses": 9994,
+    "protected_responses": 8881,
+    "programs_after_target_read": 12336,
+    "protected_owner_images": 547,
+    "independent_plane_1r1w": true,
+    "read_and_write_latency_cycles": 1,
+    "scope": "native raw /logical /delta /target /response TBE paths; not complete RTL-bank equivalence"
+  }
+}

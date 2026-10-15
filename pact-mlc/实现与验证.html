@@ -1,0 +1,689 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PACT-MLC 独立实现与验证</title>
+<style>body{font:16px/1.8 system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:0 24px;color:#173640}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border-bottom:1px solid #ccd;padding:10px;text-align:left}td,th,code,a{overflow-wrap:anywhere}pre{background:#eef4f4;padding:20px;overflow:auto}a{color:#087969}.note{background:#fff2dd;padding:16px}</style>
+<h1>PACT-MLC：独立 gem5 / RTL 实现记录</h1>
+<p>工程创建于 2026-10-13。官方 gem5 v25.1.0.1，提交 <code>c8222cc67a399bfc01e8658dd14b30d5bfd634f9</code>；上游来源 <a href="https://github.com/gem5/gem5/tree/v25.1.0.1">gem5 官方仓库</a>。新模块位于本工程，不依赖师兄的 CacheMemory、DataBlock 或 SLICC 修改。</p>
+<p class="note"><strong>2026-10-15 04:47上海时间：<a href="results/shared-cpu-unified-356.json">356阶段完整回归通过</a></strong>，结束后全源码 /native /binary /配置身份再次核验匹配。包含<a href="#shared-cpu-progress">双CPU clone、退休专用回复网络和真实dirty-owner预测反馈</a>，默认 /2槽的实际H/S提交及“独立S安全退出后写H”强检查，并重跑旧功能、warm checkpoint与RTL测试。完整RTL NoC、真实应用集 /SPEC收益、PPA和形式化证明仍未完成。此前<a href="results/coherent-cpu-unified-327.json">327阶段完整回归</a>只是单CPU历史版本，不能用它覆盖新代码。</p>
+<h2 id="shared-cpu-progress">双CPU交接、fresh clone初始化与已定位的有限缓冲死锁</h2>
+<p>新增<a href="benchmarks/cpu_shared.c">cpu_shared.c</a>与<a href="benchmarks/cpu_clone.S">raw clone启动</a>，在gem5 SE中实际执行x86 clone系统调用，共享VM，CPU0与CPU1各有独立L1 /Sequencer；这是系统调用模拟，不运行Linux内核。父线程写完整行，子线程核对后修改3字节，父线程核对最新值；128轮后再扫描全部8KiB行。两个线程各进行128次锁定原子递增，总值256；只读压力行是非零静态数据，每次访问都验证。另有正常读负载预热和反复更新的紧凑hot行，不向预测器注入标签。独立<a href="tests/cpu_golden.py">字节模型</a>期望<code>PACT_SHARED passed rounds=128 atomic=256 digest=e2c586cf60dde14c</code>。</p>
+<p>官方clone会在运行期给其临时独立页表装载ELF，随后才共享父进程VM。原drain-only functional写正确拒绝该操作。新增<a href="overlay/src/pact/se_workload.cc">PactX86SEWorkload</a>仅在真实64-bit clone的同步调用范围内，为新分配的物理页授权初始化：要求一个零基、无交织、无保留洞的物理池，且此前没有未知 /可能释放页的syscall；允许范围是调用前已分配末端到当前实际分配末端。任何旧地址仍不允许绕过drain，任何私有副本 /TBE仍拒绝。write不撤销这项分配证明，其他非clone syscall保守地永久撤销；无授权 /撤销授权负例由<a href="tests/check_clone_authority_negative.py">真实clone进程</a>验证。这个特殊SE类明确拒绝checkpoint，不将其称为通用在途functional或动态进程恢复。</p>
+<p><strong>真实失败：</strong><a href="results/shared-cpu-finite2-deadlock-vnet3.log">原3-vnet /2槽双CPU</a>在tick500,000,000触发死锁检测；两个普通MEMORY_DATA占满L2响应入口，并各等native编程；native又等目录回写ACK，而ACK无法进入同一满入口。delayHead只改变已入队消息顺序，不能创造接收容量；MessageBuffer.stallMessage也仍计入容量，不能用它伪称释放信用。</p>
+<p>新增<a href="configs/native_escape.py">真实第4个虚拟网络（vnet3）</a>，只运输冻结victim的L1 owner DATA /clean ACK /sharer ACK及目录MEMORY_ACK，普通MEMORY_DATA仍在vnet1。<a href="scripts/make_native_peers.py">L1 /目录转换</a>复制为独立NativeInv /Native_Memory_Ack /Native_CleanReplacement事件与动作，避免条件enqueue令SLICC同时要求普通队列信用；生成的MI /Native_Memory_Ack资源检查只检查专用输出。L2专用输入高优先级唤醒gate，并记录<code>escape-arrival</code>；ACK仍经过真实NoC /目录 /内存，而不是直接回调伪造。原普通FIFO仍是2槽，没有把容量改大来绕过失败。</p>
+<p><strong>预测反馈遗漏已定位并修复：</strong>此前<a href="results/shared-hot-4k-check.log">强检查失败</a>确实没有实际H/S。新增<code>*.allocation.csv</code>只记录已完成预测和真实分配决策，不注入策略标签。修复前<a href="results/allocation-shared-4k/system.ruby.l2_cntrl0.mlc_gate.cache.allocation.csv">4KiB决策轨迹</a>有20,266次规划，但“新owner +编码≤32B +写热分数≥5”的机会为0，候选H查询也为0。原因是选择victim时已censor驻留采样，后续真实dirty private-owner返回没有独立训练路径。</p>
+<p>现在<a href="overlay/src/pact/mlc_cache.cc">native owner捕获</a>在最新DATA完成一拍受保护捕获后，调用<a href="core/predictor.hh">privateDirtyRecall</a>送入原有单信用、两周期SRAM训练端口；不修改写热 /H稳定门槛，不重建已censor样本。dirty责任仅是写风险提示，不能当成精确写次数、比特变化或只读证明。拥塞可丢弃，别名 /过期结果不污染新region；<a href="results/predictor-recall-check.log">ASan /UBSan单元测试</a>验证这条路径及其边界。</p>
+<p>修复后<a href="results/recall-feedback-shared-check.log">当前默认双CPU强检查</a>与<a href="results/recall-feedback-finite2-check.log">当前2槽强检查</a>均通过：两者实际36次H→HS提交、3次同一H owner在S退出后重新写H、7次H/S→S更新；总体sharing /strictExits各36。强检查仍要求至少一次真实H编程，不把合法S-only转换误当作必须写H；逐项核对目录ACK→destroy许可→DropSide→物理写的顺序，而非只检查统计计数。</p>
+<p>两配置CPU0 /CPU1分别召回136 /341份最新dirty DATA，477个训练提示与真实捕获一一对应；14,184次专用网络返回均对应真实协议消息。默认配置20,078次规划出现56个写热、紧凑新owner及53个H候选查询。128轮交接、256次锁定原子增量与独立完整字节摘要一致，Delta成功11次。默认结束tick1,842,202,000，2槽tick1,842,140,500；这些是自写功能负载的模拟时间，不是论文speedup。<a href="scripts/test.py">旧功能、warm checkpoint与新双CPU矩阵</a>已全部纳入本次通过的356阶段回归。</p>
+<p><strong>空间与验证边界：</strong>两CPU配置由86个实际队列（旧3-vnet）变为110个（新4-vnet），新增4个协议端队列与20个内部link /switch队列；各普通 /专用FIFO为2槽，local nativeCommands为32。若每个新增槽按最坏64B载荷+8B ECC计，新增载荷保护预算为<code>24×2×72=3,456B</code>，还不含路由 /地址 /消息类型 /队列控制及其保护。这不是C++对象大小或完整PPA，不能视作免费escape。此修正只证实已观察到的循环被打破，未证明所有拓扑 /负载死锁自由；RTL仍未接通这套网络。</p>
+<p>本次<a href="results/shared-feedback-build-manifest.json">固定构建</a>为native<code>e4aec144656881a9737d04351dd29c4f964dd201f56809940d1721583651533e</code>、binary<code>41cab7b004f709fc84feaf77ef2ddcecb15c2c869b111521085487a584a264cf</code>；<a href="results/build-private-recall-feedback.log">构建日志</a>。官方tracked diff为空。旧escape-only身份与此前sharing=0证据保留于旧日志，不冒充本次结果。</p>
+<p><strong>RTL对应接口：</strong><a href="rtl/pact_victim_drain.sv">pact_victim_drain</a>新增<code>dirty_hint_valid / dirty_hint_addr[47:0]</code>，仅在实际owner DATA事件合法接受且dirty时输出；它不改变任何权限，未增加存储位，接收方可按有限训练信用丢弃。<a href="results/victim-dirty-hint-check.log">本次Verilator检查</a>通过2,000事务、44,595周期、677,436项检查，含1,440个单错及51,120个码字内双错对；保护存储仍180B加1位sticky fatal。该接口尚未接成完整RTL NoC /预测器系统，不把单元验证称为完整芯片验证。</p>
+<h3 id="shared-cpu-matrix">本次双CPU七配置：同一字节期望，不当作论文性能比较</h3>
+<table><tr><th>配置 / 检查结果</th><th>结束 tick</th><th>native最新私有DATA</th><th>sharing / exits</th><th>Delta成功</th></tr>
+<tr><td><a href="results/shared-cpu-reference-check.log">官方MESI参考</a></td><td>1,429,296,500</td><td>不走native退休路径</td><td>不适用</td><td>不适用</td></tr>
+<tr><td><a href="results/shared-cpu-pair-check.log">Pair-only</a></td><td>2,025,347,000</td><td>0（普通目录路径接管）</td><td>0 / 0</td><td>0</td></tr>
+<tr><td><a href="results/shared-cpu-hybrid-check.log">Hybrid（强H/S覆盖）</a></td><td>1,842,202,000</td><td>477</td><td>36 / 36</td><td>11</td></tr>
+<tr><td><a href="results/shared-cpu-no-delta-check.log">关闭Delta</a></td><td>1,841,400,000</td><td>471</td><td>30 / 30</td><td>0</td></tr>
+<tr><td><a href="results/shared-cpu-finite2-check.log">2槽（强H/S覆盖）</a></td><td>1,842,140,500</td><td>477</td><td>36 / 36</td><td>11</td></tr>
+<tr><td><a href="results/shared-cpu-fractional-check.log">30.125ns内存</a></td><td>1,844,120,000</td><td>476</td><td>56 / 56</td><td>10</td></tr>
+<tr><td><a href="results/shared-cpu-bank8-check.log">8物理bank，仍为2 CPU</a></td><td>1,842,885,500</td><td>495</td><td>2 / 2</td><td>10</td></tr></table>
+<p>每项正常退出、完整8KiB字节摘要和256次原子增量都匹配。六个native配置另通过资源 /时序检查，五个Hybrid类配置通过两周期预测端口检查；只有表中标注的两项启用额外H/S强门。参考 /Pair为64逻辑标签，Hybrid为80标签，物理payload均4KiB；双线程忙等的实际指令数随时序变化（约135万–169万），因此不据结束tick计算speedup。这里未标定SRAM /SLC /MLC器件，不提供能耗、寿命或同面积收益结论。</p>
+<pre># 在 pact-mlc/ 中；先确认构建身份，再运行独立双CPU功能例
+gem5/build/PACT_RUBY_X86/gem5.opt -d results/my-shared configs/cpu_coherent.py --binary results/cpu_shared --workload shared --num-cpus 2 --finite-buffers 2 &gt; results/my-shared.log 2&gt;&amp;1
+python3 tests/check_coherent_cpu.py results/my-shared results/my-shared.log --require-hs
+python3 tests/check_trace.py results/my-shared
+python3 tests/check_predictor_trace.py results/my-shared
+# program.out是guest输出；stats.txt是gem5统计；*.commands / allocation / retirement / predictor.csv记录真实执行证据</pre>
+<h3 id="shared-full-regression">356阶段整轮验收与固定身份</h3>
+<p><code>python3 scripts/test.py --loads 10000 --unified-ruby</code>实际退出0，完成于UTC <code>2026-10-14T20:47:55.421985+00:00</code>，各阶段累计956.191秒。<a href="results/shared-cpu-unified-356.json">固定JSON</a>保存356项实际命令、阶段耗时、日志路径与范围；<a href="results/full-shared-feedback.log">整轮完整日志</a>与<a href="results/shared-feedback-build-manifest.json">固定构建manifest</a>配对。结束后的全源码指纹为<code>28abfa451de27751a58dcc750773734eace1c2438a4c09bbc3853d8bea2cef2c</code>，与起始及当前源码匹配；native源码、binary和编译配置也重新核验一致。后续代码变更需重新运行，不能沿用这份身份。</p>
+<p>覆盖独立C++数据 /ECC /状态测试、RTL管理 /数据 /事务 /退出模块、实际gem5 packet与x86路径、真实Ruby H/S /双dirty-owner召回、2 /4槽及入口信用、drain后functional、确定性单L2 warm checkpoint的快照 /继续段、单CPU与双CPU七配置、受限clone初始化及两个拒绝负例、两周期预测端口、并发 /饱和与既有故障注入。RTL退出模块本轮仍是独立单元合同，不是完整RTL NoC；SE clone类不支持动态进程checkpoint。通过这组有限测试不等于证明没有任何bug、任意拓扑无死锁、器件抗辐射或论文节能收益。</p>
+<p><a href="../research/architecture_v2/混合双域架构设计.html#meeting-evidence">架构规格与会议逐项核对</a> · <a href="results/test-summary.json">测试总记录（核对时间、状态与源码身份）</a> · <a href="results/build-private-recall-feedback.log">当前native构建日志</a> · <a href="results/full-shared-feedback.log">本次整轮日志</a> · <a href="results/full-victim-drain.log">301阶段历史整轮日志</a> · <a href="results/build-manifest-PACT_RUBY_X86.json">当前构建身份</a> · <a href="../meetings/20260914200435-白熊_IceBear的个人会议室-Transcription%20Text-1.txt">会议原始转写</a></p>
+<p class="note">此前2026-10-15 01:50上海时间：<a href="results/coherent-checkpoint-unified-297.json">297阶段完整回归通过</a>，结束后源码指纹与native /binary身份核验一致。包括drain后functional与<a href="#warm-coherent-checkpoint">不刷缓存 /不回放的实际warm checkpoint</a>：实际H/S与Delta、两个私有dirty owner、目录 /LRU /原始way /native策略状态被保存，5项快照字段及四份继续段轨迹完全相同。新增的独立RTL退出模块不在这份历史297中，但已纳入随后通过的301。当前仍不支持在途functional /checkpoint、LL/SC /HTM checkpoint、随机化 /任意拓扑恢复、形式化NoC证明与完整RTL运输。</p>
+<h2 id="coherent-cpu-evidence">新增：真实x86程序经过L1 /Ruby /编码LLC</h2>
+<p><a href="configs/cpu_coherent.py">cpu_coherent.py</a>连接真实X86TimingSimpleCPU、1KiB /2-way L1I与L1D、RubySequencer、自己的PACT_MLC_NATIVE L1 /L2 /目录及物理编码数组；官方MESI参考与Pair /Hybrid运行同一个<a href="benchmarks/cpu_probe.c">自写8KiB工作集程序</a> /<a href="benchmarks/cpu_start.S">启动汇编</a>。它不是RubyTester或手工PactCoherentTrainer请求，也不是此前<a href="configs/cpu_probe.py">无L1 /无Ruby端口probe</a>，没有复用师兄代码或下载SPEC。</p>
+<pre>实际x86取指 /load /store /非LOCKED inc
+  → 私有L1I /L1D与普通RubySequencer
+  → 真实MESI请求、转发、私有owner /sharer回复、目录 /内存
+  → finite SLICC gate → protected data endpoint
+  → native TBE /真实H/S+ECC+BΔ /可选冻结基底Delta
+  → 真正读取编码图像并返回普通Ruby响应 → CPU
+退出后drain，独立Python核对guest摘要、实际连线和完整事务收尾</pre>
+<p><strong>初始化问题不是靠放宽运行期检查解决：</strong>gem5在所有C++ init之后、Python后期绑定之前调用Process.initState装载ELF。新增<a href="overlay/src/pact/slicc_gate.cc">Gate.init</a>的可选<code>bind_functional_at_init</code>，从RubySystem公开controller注册表绑定唯一实际L2 /目录及全部L1；不访问生成器私有字段、不引入循环controller Param。timing队列仍在instantiate后正常绑定。<a href="tests/check_coherent_cpu_initial_negative.py">真正的ELF加载负例</a>刻意关闭初始化绑定，按明确原因拒绝，命令 /请求 /gate CSV均无任何timing记录；<a href="results/coherent-cpu-initial-binding-negative.log">负例结果</a>。运行期调试写仍要求drain；这没有实现任意在途functional写。</p>
+<p>七配置均为64MiB内存、64B行、2GHz、SimpleMemory 30ns（fractional例外30.125ns）、4KiB物理LLC payload；工作集8KiB。reference /Pair有64个逻辑标签，Hybrid有80个，但后者没有多出1KiB物理数据。bank8只改变物理bank /每bank sets（8×2×4），总payload和逻辑tags保持一致；仍是<strong>单CPU、单SLICC L2与目录</strong>，不能把八个物理bank称为八核。配置是功能压力测试，不是经器件 /硬件平台标定的论文系统。</p>
+<table><tr><th>配置 / 独立检查</th><th>结束tick</th><th>真实LLC读 /写读回</th><th>物理victim /私有DATA</th><th>Delta成功</th></tr>
+<tr><td><a href="results/coherent-cpu-reference-check.log">官方MESI参考</a></td><td>514,477,000</td><td>官方数据路径</td><td>官方目录回收</td><td>不适用</td></tr>
+<tr><td><a href="results/coherent-cpu-pair-check.log">Pair</a></td><td>554,360,000</td><td>477 /716</td><td>0 /0（目录驱动释放）</td><td>0</td></tr>
+<tr><td><a href="results/coherent-cpu-hybrid-check.log">Hybrid</a></td><td>548,352,000</td><td>83 /713</td><td>390 /4</td><td>25</td></tr>
+<tr><td><a href="results/coherent-cpu-no-delta-check.log">关闭Delta</a></td><td>548,150,000</td><td>83 /713</td><td>390 /4</td><td>0</td></tr>
+<tr><td><a href="results/coherent-cpu-finite2-check.log">真实2槽消息缓冲</a></td><td>548,352,000</td><td>83 /713</td><td>390 /4</td><td>25</td></tr>
+<tr><td><a href="results/coherent-cpu-fractional-check.log">30.125ns内存</a></td><td>548,711,000</td><td>83 /713</td><td>390 /4</td><td>25</td></tr>
+<tr><td><a href="results/coherent-cpu-bank8-check.log">8物理bank</a></td><td>548,350,000</td><td>83 /713</td><td>390 /4</td><td>25</td></tr></table>
+<p>各执行360,706条指令并输出<code>PACT_CPU passed digest=07348cfa6e3e3d5d</code>，与独立<a href="tests/cpu_golden.py">Python逐字节黄金模型</a>及宿主直接运行ELF一致。<a href="tests/check_coherent_cpu.py">检查器</a>从config.ini确认真正CPU /X86ISA、I /D端口与Sequencer连接、L1和实际协议类型、physical banks、初始绑定与非测试器配置；检查所有store /gate事件完整配对、真实写后读回、无native背后DRAM填充，以及每条victim的实际目录ACK早于破坏许可、tag drop至少晚一拍、owner图像延后一拍保护捕获。普通读与写后读回分开计数，不能把所有read-hit都说成需求命中。</p>
+<p><strong>解释而不是包装收益：</strong>本程序sharing /strictExits均为0，不能支持H/S独立共享收益；该路径仍由真实两源trainer验证，下一步需实际多CPU共享程序。Delta成功25次但此配置总tick反而略多于关闭Delta，不能仅按Hard写次数宣称性能提升。byte store与inc在真实L1完成，native partialMerges为0，不把它冒充native masked-port覆盖；该端口另有旧定向 /原始CPU probe。guest write()的functional取数在本例可由最新私有副本完成，不证明任意在途编码LLC functional读写。未做ROI warmup、应用集、能耗标定或同面积PPA比较。</p>
+<p>所有native配置的<a href="results/coherent-cpu-hybrid-resource.log">阵列 /pipeline /TBE资源检查</a>通过，Hybrid类五组还复验<a href="results/coherent-cpu-bank8-predictor.log">真实预测器两拍端口</a>；bank8实际覆盖0..7，并未要求单CPU一定产生跨bank并行。finite2从config.ini逐项验证64个实际消息 /交换机缓冲（nativeCommands保留32项），Seq在途信用为2。固定<a href="results/coherent-cpu-build-manifest.json">本次构建</a>：native源码<code>4f06b2b3df5e16d4415bf75275cc33cb1280a975fbf637cee13606fb914c5f5f</code>、binary<code>9e2bbc9ec38f35d50ba7b1486f0d95a78ca6b3aac8d4668337779fd487c74de3</code>；官方tracked diff为空。新增26阶段已全部纳入<a href="results/coherent-cpu-unified-327.json">327阶段通过记录</a> /<a href="results/full-coherent-cpu.log">完整日志</a>，结束后身份再次核验一致。</p>
+<pre>gem5/build/PACT_RUBY_X86/gem5.opt -d results/my-coherent-cpu \
+  configs/cpu_coherent.py --binary results/cpu_probe --finite-buffers 2
+python3 tests/check_coherent_cpu.py results/my-coherent-cpu &lt;对应实际日志路径&gt;
+python3 tests/check_trace.py results/my-coherent-cpu
+python3 tests/check_predictor_trace.py results/my-coherent-cpu
+# --policy reference / --policy pair / --no-delta
+# --native-banks 8 --native-sets 2
+# 全部与既有验证：python3 scripts/test.py --loads 10000 --unified-ruby</pre>
+<h2 id="retirement-rtl">新增RTL：双victim退出与破坏性操作的许可边界</h2>
+<p><a href="rtl/pact_victim_drain.sv">pact_victim_drain.sv</a>对应实际C++的<a href="core/victim_drain.hh">VictimDrain</a>责任契约；独立<a href="tests/rtl_victim_drain.cc">Verilator测试</a>同时使用C++契约和单独维护的最新图像 /ACK模型，不从DUT输出生成期望值。它是单事务、最多两条逻辑victim的控制 /图像子模块，<strong>尚未接入pact_cache_multi或完整RTL NoC</strong>。上游必须在begin之前原子冻结两条地址，并从真实协议确认生成输入事件；这里不把预测结果或本地FIFO接收伪装成目录ACK。</p>
+<p>输入evt_data假设是已完整组装的512-bit消息；接收前的NoC CRC /ECC、重组缓冲与链路翻转检测不在本模块内，也没有被下面的1,440 /51,120项存储故障注入证明。实际目录 /内存必须履行责任确认；仅向downstream_accepted输入1并不在完整系统中构成证据。</p>
+<pre>冻结两条地址 → begin(token, owner/sharers, dirty, array-current)
+  sharer ACK ─────────────→ 清除对应待回复位
+  owner DATA → SECDED图像 → owner已回复（保留最新dirty责任）
+  clean owner ACK ────────→ 阵列副本成为当前；原有dirty责任不清零
+  当前阵列 DATA ─────────→ SECDED图像（禁止覆盖已有最新图像）
+  每条victim的所有私有回复完成 → 可输出该条最新图像
+  真实目录责任ACK → 单独记录该条notified / handed-off
+  所有victim回复和责任均完成 → can_destroy → retire
+  任一不可纠正码字 / 非法已接收事件 → sticky fatal，封锁所有许可</pre>
+<table><tr><th>生产存储</th><th>精确位数 / 字节</th><th>意义</th></tr>
+<tr><td>token</td><td>64+8 =72 bit /9B</td><td>完整64-bit事务身份，零token拒绝；迟到的错误token不能修改状态</td></tr>
+<tr><td>control</td><td>64+8 =72 bit /9B</td><td>active 1 +count 2 +保留61，校验计数范围及保留位</td></tr>
+<tr><td>两条metadata</td><td>2×72 bit /18B</td><td>每条：地址42、待ACK 8、owner 3、8个控制flag、保留3，加8-bit SECDED</td></tr>
+<tr><td>两条最新图像</td><td>2×(512+64) bit /144B</td><td>每条64B数据，8个64+8 SECDED码字；只存退出中的最新版本，不存所有常驻行影子</td></tr>
+<tr><td>sticky fatal</td><td>1 bit /0.125B</td><td>独立封锁锁存器；本轮没有对该位本身开展抗翻转验证</td></tr>
+<tr><td>独立模块合计</td><td><strong>1,441 bit /180.125B</strong></td><td>上述RTL寄存器位等价；不包含入口消息FIFO、冻结表、物理tile映射、输出线寄存器或组合门面积</td></tr></table>
+<p>每拍最多接收一个事件；合法事件在接收上升沿更新受保护记录，之后组合输出反映新状态。begin与事件不能同拍接收，busy begin只对新事务产生背压，<strong>不能挡住当前事务的回复</strong>。首版错误地用begin_valid抑制evt_ready，可能使保持下一事务valid的正常上游造成自阻塞；已停止该轮回归，修正为只按当前live /halt判断事件入口，并增加保持下一begin期间完成当前目录ACK /retire、再接纳下一事务的测试。<a href="results/full-victim-drain-cancelled-backpressure.log">被取消日志</a> /<a href="results/victim-drain-cancelled-backpressure.json">取消状态</a>不算通过。</p>
+<p>owner/sharer /目录和信用等待没有固定总延迟：下游未接受时可连续尝试，handed-off /notified保持不变；最后一条真实确认接收前can_destroy始终为0。图像只有该条所有私有回复完成才有效；零victim、非零token的事务可直接退休。非法已接收事件在该沿锁存fatal且不发布新数据；ECC双错则立即组合封锁并在下一沿保持封锁。token由上游分配，必须保证旧回复仍可能到达时不重用；本模块不自行解决无限回绕或无token的外部消息匹配。</p>
+<table><tr><th>evt_kind</th><th>接收前必要条件</th><th>接收沿后的作用</th></tr>
+<tr><td>0：sharer ACK</td><td>token /地址匹配，source&lt;8且其待ACK位为1</td><td>只清该source位；重复或其他source不能增加完成数</td></tr>
+<tr><td>1：owner DATA</td><td>等待此owner，source匹配</td><td>保存完整最新64B及ECC，清await-owner，dirty取原值OR返回值</td></tr>
+<tr><td>2：clean owner ACK</td><td>等待此owner，尚无最新图像</td><td>清await-owner，array-current=1；不清原LLC dirty，必要时仍须实际阵列读取</td></tr>
+<tr><td>3：array DATA</td><td>array-current=1、不等owner、尚无最新图像</td><td>保存真实阵列读回64B；不能用旧LLC图像覆盖owner DATA</td></tr>
+<tr><td>4：下游责任确认尝试</td><td>该条私有回复完成；dirty必须已有图像且未交接，clean必须需通知且未通知</td><td>downstream_accepted=0不改变责任；为1才记handed-off /notified</td></tr>
+<tr><td>5：retire</td><td>token匹配、所有victim均满足can_destroy</td><td>释放事务并清保护字；提前retire封锁，不能使live位提前变0</td></tr></table>
+<p>例如两条dirty victim的最后私有回复在沿t完成，则该沿之后最新图像可用；沿t+1仅B取得目录ACK，A尚未取得时仍不可破坏。A即使等待M拍，控制状态与图像也保持，不能用固定“M=0”的统计近似。沿t+M+2实际接收A的确认后can_destroy才为1；随后接受retire释放槽。物理W_H /tag drop的具体发射拍仍取决于未来集成的仲裁器 /编程端口，本模块自身不发阵列命令。</p>
+<p>此版本同时解码20个SECDED码字并在正常沿重编码scrub。<strong>“一拍接收”只是RTL功能时序，不证明2GHz时序收敛、SRAM宏端口、低功耗或小面积。</strong>必须把20路纠错 /编码逻辑和每拍写入活动纳入综合 /功耗；若改成共享端口、多拍scrub，需要重新建模延迟并复验。180.125B也不能直接加到或替代旧18项预算：集成时应区分复用的数据TBE与新持有的退出图像，避免重复计数。</p>
+<p><a href="results/victim-drain-check.log">修正后实际检查结果</a>：2,000个随机事务，共44,595cycles /627,350项检查；7,754次下游拒绝尝试。两条不同dirty owner、乱序私有回复、clean-exclusive ACK保留LLC脏责任、最后目录ACK、下一begin保持时的回复进展、0 /1 /2 victim均被验证。四个受保护控制码字加两条图像的<strong>1,440个物理单bit故障全部纠正并scrub；20个码字内全部51,120个双bit组合均封锁</strong>，另27个非法 /sticky故障场景。该数字不是所有多bit错误、全部控制电路抗辐射、形式化协议证明或完整系统覆盖。</p>
+<p>重跑方式：<code>python3 scripts/test.py --loads 10000 --unified-ruby</code>已加入Verilator lint、Icarus展开、带-Werror的Verilator编译及运行四阶段；<a href="results/victim-drain-unified-301.json">301阶段固定通过记录</a>与<a href="results/full-victim-drain.log">整轮日志</a>配对核对。当前单元 /整轮结果均不能称为SPEC性能实验。</p>
+<h2>代码边界</h2>
+<table><tr><th>文件</th><th>责任</th></tr>
+<tr><td><a href="core/codec.hh">core/codec.hh</a></td><td>六格式 BΔ 编码/解码、冻结基底 byte-XOR 补丁、实际 SECDED 字节。正常读取从 H/S 编码域重建图像。</td></tr>
+<tr><td><a href="core/manager.hh">core/manager.hh</a></td><td>五态所有权、组内分配、受害行、写历史、区域预测、严格退出、事务阶段规划。H 编程使 S 物理无效；独立 S owner 存活时 H 编程报错。</td></tr>
+<tr><td><a href="core/predictor.hh">core/predictor.hh</a></td><td>256 项 / bank 的实际 SECDED 字、固定 32 项采样表、查询 / 训练 / 返回单槽、两周期读改写、强制 sweep 与 epoch 失效。clocked 模式禁止调用零周期 query；策略必须 submit → take。</td></tr>
+<tr><td><a href="core/sample_store.hh">core/sample_store.hh</a></td><td>32×9 B 实际编码记录：64 data + 8 SECDED。正常采样通过 ECC 解码、完整地址匹配和 16-bit 模 deadline，没有未保护 Sample / 宽 deadline 真值旁路；单错 scrub，双错丢掉提示。</td></tr>
+<tr><td><a href="core/state.hh">core/state.hh</a>、<a href="tests/state_test.cc">state_test.cc</a></td><td>显式小端、带版本的状态协议与完整性检查；Manager / Predictor / SampleStore 保存实际编码字和策略状态。测试覆盖失败恢复不改变原对象、损坏 / 配置不匹配拒绝、物理 ECC 故障保持及预测器逐周期续跑。</td></tr>
+<tr><td><a href="core/tbe_image.hh">core/tbe_image.hh</a>、<a href="tests/tbe_image_test.cc">tbe_image_test.cc</a></td><td>原始感知字、逻辑图像、展开差分、写补丁和物理目标的规范格式；保留原MLC校验位，区分MLC / backing / generated来源，验证PA48、角色与padding。TBE自身ECC不能替代MLC数据ECC。</td></tr>
+<tr><td><a href="overlay/src/pact/mlc_cache.cc">overlay/src/pact/mlc_cache.cc</a></td><td>原生 gem5 SimObject，TimingReq/Resp 与 retry、事件完成、实际下层 ReadReq/WriteReq、统计和命令 CSV。overlay 由安装脚本链接入官方树，源码可随本工程版本控制。</td></tr>
+<tr><td><a href="overlay/src/pact/retirement_client.hh">retirement_client.hh</a>、<a href="overlay/src/pact/retirement_tester.cc">retirement_tester.cc</a></td><td>真实native victim preflight /owner最新值 /ACK退休边界及独立权限对端夹具。接口不是Ruby目录；测试器的完整数据map仅为独立oracle，不回答生产cache命中。</td></tr>
+<tr><td><a href="benchmarks/cpu_probe.c">benchmarks/cpu_probe.c</a>、<a href="benchmarks/cpu_start.S">cpu_start.S</a></td><td>独立freestanding x86程序：128×64B数据、四类初始模式、驱逐后逆序核验、0/31/63字节更新、完整逐字节核验、FNV摘要和write / exit系统调用；不是SPEC。</td></tr>
+<tr><td><a href="configs/cpu_probe.py">configs/cpu_probe.py</a>、<a href="tests/check_cpu_probe.py">check_cpu_probe.py</a></td><td>真实X86TimingSimpleCPU端口配置与独立Python字节oracle；CPU阶段需显式--cpu启用，不将ISA-free数据包测试称为CPU测试。</td></tr>
+<tr><td><a href="overlay/src/pact/atomic_tester.cc">atomic_tester.cc</a>、<a href="configs/atomic_probe.py">atomic_probe.py</a>、<a href="tests/check_atomic_probe.py">check_atomic_probe.py</a></td><td>独立旧值 / 完整图像oracle、两个争用同地址的包源、真实AMO调用计数与响应反压；另核验失败CAS和拒绝请求的真实命令 / 下层 / 预测查询轨迹。</td></tr>
+<tr><td><a href="rtl/pact_manager.sv">rtl/pact_manager.sv</a></td><td>可综合 SystemVerilog 单 bank 目录与控制 FSM；受害行责任交接、阵列命令握手、完成等待、原子元数据发布。数据/ECC 编码属于外部 datapath。</td></tr>
+<tr><td><a href="rtl/pact_predictor.sv">rtl/pact_predictor.sv</a>、<a href="rtl/pact_bank.sv">pact_bank.sv</a></td><td>256 项预测器，64+8 bit SECDED、完整区域 tag、受限查询/训练仲裁、后台 sweep、epoch 老化。V0 吞吐为一次操作每两拍；已连接目录控制器，并验证训练后写热区域进入共享 S。</td></tr>
+<tr><td><a href="rtl/pact_sampler.sv">rtl/pact_sampler.sv</a></td><td>32×72-bit 受保护相联采样寄存器，16-bit 模时间 deadline，单训练等待项；按 ingress / commit / 退出事件产生训练，负面标签优先替换正面标签，双错使样本失效而不误训。</td></tr>
+<tr><td><a href="rtl/pact_data_pkg.sv">rtl/pact_data_pkg.sv</a></td><td>真实 RTL 六格式 BΔ 编码 / 解码、扩宽 signed delta 范围检查、冻结基底 XOR 补丁及规范检查、域内四个 SECDED 字。</td></tr>
+<tr><td><a href="rtl/pact_array.sv">rtl/pact_array.sv</a></td><td>每 row 两个 288-bit H/S 编码域，无逻辑行 shadow；R_S/R_H/W_H/W_S 按真实时钟完成。H 写使 S physical-valid 失效；读端实际检查并纠正 ECC。</td></tr>
+<tr><td><a href="rtl/pact_cache_data.sv">rtl/pact_cache_data.sv</a></td><td>单事务端到端 bank：输入全行 / byte mask，缓存命中读取、miss fill、部分写合并、编码、脏受害读取与安全交接、迟到差分、最终响应与背压。</td></tr>
+<tr><td><a href="rtl/pact_tbe_ram.sv">rtl/pact_tbe_ram.sv</a></td><td>有限四平面事务存储；每平面8×576-bit、1R/1W，读延迟1拍，同址先读旧字。新多事务顶层实际实例化它；返回流水保持编码字，使用前再次校验。</td></tr>
+<tr><td><a href="rtl/pact_cache_multi.sv">rtl/pact_cache_multi.sv</a></td><td>八槽RAM、受保护地址 / ID / phase目录、有限slot ID的乱序内存回包、合并与安装、81B受保护应答快照；一个共享H/S执行器，不复制八份cache。miss可脱离执行器等待内存。</td></tr>
+<tr><td><a href="rtl/pact_exit_buffer.sv">rtl/pact_exit_buffer.sv</a>、<a href="tests/rtl_exit_buffer.cc">rtl_exit_buffer.cc</a></td><td>四项有限、受保护的最新数据责任队列；FIFO外发、最近版本查找、接收沿旁路、满队列pop / push及ECC故障封锁。独立deque模型不从DUT输出生成期望数据。</td></tr>
+<tr><td><a href="tests/core_test.cc">tests/core_test.cc</a></td><td>独立地址→逻辑行 oracle、随机操作、差分边界和错误注入。使用 ASan/UBSan。</td></tr>
+<tr><td><a href="tests/predictor_timing_test.cc">tests/predictor_timing_test.cc</a>、<a href="tests/check_predictor_trace.py">check_predictor_trace.py</a></td><td>精确返回周期、有限信用、bank 并行、迟到反馈 / epoch 回绕 / ECC 定向检查；再核验 gem5 实际 issue/done，不用理论时间表替代执行证据。</td></tr>
+<tr><td><a href="tests/rtl_compare.cc">tests/rtl_compare.cc</a></td><td>10,000 次 RTL/C++ 事务比较，随机请求/响应/命令交接背压，核对最终目录、H/S 编程序列和受害地址。</td></tr></table>
+<p><a href="tests/sampler_compare.cc">sampler_compare.cc</a> 用独立地址 map / 绝对时间、实际 C++ SampleStore 和 RTL 三方比较 100,000 周期；通过测试专用 <a href="tests/rtl_sampler_probe.sv">只读 probe</a> 再逐字比较 32 个 72-bit 编码记录。此 probe 不加到生产 RTL。<a href="rtl/tb_bank_auto.sv">tb_bank_auto.sv</a> 不注入外部标签，验证自动学习→共享→退出→差分反馈；<a href="rtl/tb_bank_live.sv">tb_bank_live.sv</a> 通过诊断标签构造精确状态，验证四候选、陈旧描述符及 probe 冷却。</p>
+<h2>本机验证环境</h2>
+<table><tr><th>工具 / 环境</th><th>本轮实测版本</th><th>使用范围与注意事项</th></tr>
+<tr><td>Linux / Python</td><td>Ubuntu 24.04.5 LTS；内核7.0.0-38-generic；Python 3.12.3</td><td>本机记录，不声明其他OS / Python版本已验证</td></tr>
+<tr><td>GCC 13</td><td>13.3.0，/usr/bin/gcc-13与g++-13</td><td>PACT_X86、freestanding ELF及ASan / UBSan核心测试；建议新环境显式选择</td></tr>
+<tr><td>环境默认GCC</td><td>15.2.1</td><td>PACT与Verilator C++ harness；gem5对此版本给出不受官方支持的警告，测试通过不消除兼容风险</td></tr>
+<tr><td>SCons</td><td>4.10.1</td><td>官方树构建；本脚本使用gold linker且--without-tcmalloc</td></tr>
+<tr><td>Verilator</td><td>5.047 devel，v5.046-99-g9d38a6356</td><td>lint、生产RTL展开和C++随机数据 / ECC / 背压检查；发行版旧版本未在本轮验证</td></tr>
+<tr><td>Icarus Verilog</td><td>12.0 stable</td><td>SystemVerilog定向FSM、预测器、sampler与bank自动反馈测试</td></tr>
+<tr><td>HTML检查</td><td>项目.repro-venv中的Playwright / Chromium</td><td>仅检查链接、布局及预算表；不会据页面QA通过推导硬件正确</td></tr></table>
+<p>构建脚本需要git、SCons、C/C++编译器、Python开发头、gold及gem5依赖库；测试还需要上述两个RTL工具。<a href="upstream.json">upstream.json</a>固定gem5来源与提交。首次CPU构建会明显慢于后续增量构建；缺少工具时不跳过相关测试来伪造完整通过。</p>
+<h2>可复现命令</h2>
+<pre>cd pact-mlc
+python3 scripts/build.py -j 2
+python3 scripts/test.py --loads 10000
+# 首次构建真实CPU目标（与默认PACT二进制分开）：
+python3 scripts/build.py --target PACT_X86 -j 2 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13
+# 两个二进制都构建后，才运行包含CPU的扩展回归：
+python3 scripts/test.py --loads 10000 --cpu
+# 单独运行实际 gem5 双错采样注入：
+gem5/build/PACT/gem5.opt -d results/sample-fault-double configs/oracle.py --operations 2000 --sample-fault double
+python3 tests/check_sample_fault.py results/sample-fault-double double
+# 仅 C++ 和 RTL，不调用 gem5：
+python3 scripts/test.py --skip-gem5</pre>
+<p>首次构建自动获取并核对 upstream.json 指定的官方提交。官方此版支持 GCC 11–14.2；本机首次构建实际使用环境默认 GCC 15.2.1，编译器提示保留在日志。可用 <code>python3 scripts/build.py --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13</code> 选择受支持工具链；CXX/CC 必须通过环境传给 SCons，而不是当作一般命令行变量。</p>
+<p>gem5 测试使用官方 MemTest 的独立期望值检查器，访问 64 KiB 地址区域，而默认测试 cache payload 仅为 32 KiB，因此会发生驱逐和再读取。测试分别运行 hybrid、Pair-only、关闭差分。MemTest 请求可能为部分行，管理器先读完整当前图像再合并；完整更新的输入和编码存放于事务数据中。</p>
+<h2 id="cpu-probe">真实CPU接入：自有ELF工作负载与验证边界</h2>
+<p>默认PACT的BUILD_ISA=n，不能据该二进制的MemTest / PactTester结果推导CPU应用性能。新增 <a href="overlay/build_opts/PACT_X86">PACT_X86构建配置</a> 启用x86而仍禁用Ruby，共用原生PactMlcCache源码；版本仍锁定upstream.json的官方提交。<a href="results/build-cpu.log">首次X86构建</a>已经完成；四种实际CPU配置纳入集中回归，数据摘要、退出码与资源轨迹逐项核验。不把自有单核probe等同于完整论文实验。</p>
+<pre>X86TimingSimpleCPU (1 core, SE, 2GHz)
+  icache + dcache + unused SE walker ports → NoncoherentXBar
+  → PactMlcCache (8 banks × 2 sets × 2 tiles × 64B = 2KiB payload)
+  → SimpleMemory (64MiB, 30ns / fractional 30.125ns)
+guest write() → functional read → actual encoded-domain decode or backing miss
+guest exit() → drain → statistics / trace inspection</pre>
+<p>本配置故意不设L1，确保程序取指与数据访存实际经过新模块；2KiB是<strong>功能压力测试点</strong>，不是论文推荐LLC容量或某颗真实芯片配置。8KiB数据集还不含代码 / 栈，大于2KiB payload和理想额外标签容量。直接单核非一致性接口不证明多核LLC一致性，IPC / 总tick也不能当作规范LLC实验或SPEC性能结果。</p>
+<p>ELF用GCC13、-O2、-nostdlib、-ffreestanding、-fno-builtin、-fno-tree-vectorize、-mno-sse / -mno-sse2构建；readelf确认ELF64 x86-64 EXEC、入口0x401000，无动态解释器，栈不可执行。所有数据访问为volatile，初始模式含zero、重复word、窄base-delta和不可压缩mix。完整写入并逆序校验后，更新各行offset0 /31 /63；本轮另加不带LOCK的<code>incq rows[0][3]</code>。最后核验全部8,192字节，其中只有该word的offset24应额外加1，不仅检查被写位置。</p>
+<p>新增incq的原生ELF已与独立Python相同：<code>PACT_CPU passed digest=07348cfa6e3e3d5d</code>。此前<code>af25e6a0bc320878</code>属于未加入incq的旧程序，不能作为当前guest期望值。真实CPU还需核验正常退出、字节摘要、实际permission_rmw读、阵列 / 下层 / merge统计与CSV。四配置仍为hybrid、Pair-only、关闭Delta及30.125ns；Pair-only要求预测器访问为0。</p>
+<h3>四配置实际CPU证据</h3>
+<table><tr><th>配置</th><th>正常退出tick</th><th>执行指令</th><th>真实下层读 / dirty WB</th><th>独立检查记录</th></tr>
+<tr><td>Hybrid，30ns</td><td>5,644,583,000</td><td>360,706</td><td>734 /327</td><td><a href="results/cpu-check-hybrid.log">数据、退出与路径核验</a></td></tr>
+<tr><td>Pair-only，30ns</td><td>5,650,387,500</td><td>360,706</td><td>734 /327</td><td><a href="results/cpu-check-pair.log">含禁用预测器统计检查</a></td></tr>
+<tr><td>Hybrid，无Delta</td><td>5,644,463,000</td><td>360,706</td><td>734 /327</td><td><a href="results/cpu-check-no-delta.log">含无差分尝试检查</a></td></tr>
+<tr><td>Hybrid，30.125ns</td><td>5,645,113,500</td><td>360,706</td><td>734 /327</td><td><a href="results/cpu-check-fractional.log">非整数返回延迟</a></td></tr></table>
+<p>四套实际guest输出均等于独立摘要，各发生10,263次partial merge及1次运行期functional read-hit。30ns与30.125ns Hybrid各48次Delta成功，溢出均0；反馈时刻改变可以影响策略状态，不要求时间配置不同却发出相同命令。共享与STRICT退出均为0；这两条路径另由定向数据包与RTL测试验证，<strong>这个CPU工作负载不能证明共享策略收益</strong>。新tick包含TBE前后端，旧4,411,301,500等前端记录不再适用。每套阵列 /metadata /codec /TBE轨迹都核验；Hybrid类三套另核验预测器两周期端口，Pair-only严格要求预测访问为0。</p>
+<p>功能probe读请求极多，新增raw sense、logical image和response存取因此显著增加时间；这是真实收费后的原型代价，不是性能优化结论。30ns Hybrid轨迹逐项检查490,611次保护感知、480,707次响应读取和20,776次目标读回后编程；RAM共3,000,479平面读、2,028,322平面写。这些无L1运行不能用于论文IPC / LLC加速比；下一步减少冗余SRAM往返时，应保持独立存储责任与因果检查。</p>
+<p>新增<code>system.mlc.functional.csv</code>记录tick / address / size / write / action / byte_enable_empty，统计functionalReads / Writes / ReadHits / WriteHits与timing硬件请求分开。CPU检查要求运行期functional read-hit及输出摘要一致，核对系统调用从真实编码域得到最新图像。每套另要求requests.csv实际出现一次permission_rmw=1的正常读，验证新增incq；无LOCK指令不能作为LL/SC / locked-RMW证据。functional仍要求无数据事务；Ruby owner / sharer、CPU checkpoint与完整L1/LLC层级也不在此验收范围。</p>
+<h3 id="ruby-data-interface">Ruby接入的第一层：有限事务数据接口，尚不是一致性LLC</h3>
+<h3 id="ruby-protocol-entry">独立协议入口：保留官方对照，阶段0尚无MLC阵列绑定</h3>
+<p>新增<a href="protocol-extra/PACT_MLC.slicc">PACT_MLC.slicc</a>及独立<a href="protocol-extra/Kconfig">Kconfig</a> /<a href="protocol-extra/SConsopts">SConsopts</a>，通过gem5支持的EXTRAS加入协议目录；没有改动官方tracked文件，也没有采用师兄的SLICC修改。当前阶段0包含官方MESI_Two_Level的消息、L1、L2、目录与DMA机器，仅生成独立PACT_MLC命名空间；L2常驻DataBlk及既有直接数据动作仍存在。这个入口是后续独立L2修改的编译基础，不是机制收益或read path已接入的证明。</p>
+<p>Ruby构建显式setconfig同时启用RUBY_PROTOCOL_PACT_MLC与RUBY_PROTOCOL_MESI_Two_Level，保留PROTOCOL=MESI_Two_Level供旧官方配置使用；仅编辑defconfig不保证更新已存在的build配置。新的<a href="configs/ruby_pact_control_probe.py">control probe</a>在单次模拟进程内选择PACT限定名的L1 /L2 /DMA及目录，复用官方factory和随机tester；不修改buildEnv或全局安装文件。<a href="tests/check_ruby_pact_control.py">检查器</a>必须观察全部PACT控制器、没有混入MESI控制器、1,000checks与显式时钟 /watchdog，同时要求无PactMlcCache /PactRubyData对象，避免误标成新MLC结果。</p>
+<p><a href="scripts/fingerprints.py">构建身份</a>现包含protocol-extra中的.sm /slicc /Kconfig /SConsopts及实际gem5.build/config的SHA256。<a href="tests/build_identity_test.py">14项fixture检查</a>验证协议源 /编译配置改变必须拒绝旧manifest；它只改临时目录，不以自身通过证明gem5运行成功。两 /八源control-only检查占四阶段；native数据接入再加入六阶段和源码生成复核一阶段，完整脚本从248扩为255阶段，执行状态以页首为准。</p>
+<h3 id="native-slicc-data">PACT_MLC_NATIVE：已移除L2常驻数据，Pair端到端接入通过</h3>
+<h4 id="hybrid-transport-development">Hybrid实际运输：随机、真实H/S与双victim证据分开</h4>
+<p>当前新增<a href="protocol-extra/PACT_NativeCmd.sm">metadata-only内部命令</a>：由SLICC读取自身的当前state /owner /sharer，而非外部读取生成器私有字段或复制常驻目录。每个native事务最多两项查询快照；正常协议转换会使相关快照失效；独立64-bit query generation丢弃取消查询的迟到返回。32项有限命令队列为未来tag删除预留项，query /drop按每cycle一条排队。全有或全无的授权仅在查询有效、victim稳定、没有在途data frame且输出信用可用时发布。</p>
+<p><a href="overlay/src/pact/slicc_gate.cc">运输层</a>发送实际L1 INV，接收实际owner DATA或sharer ACK；干净独占owner返回ACK时，显式通知native继续使用本地阵列，不把预测当作只读证明。dirty victim通过native受保护图像向实际Ruby目录发MEMORY_DATA；clean victim只发控制ACK，native单独统计backingControls，不伪计为数据写回。必须等实际MEMORY_ACK，native才允许破坏物理域；随后SLICC删除真实tag并释放freeze。</p>
+<p>已修正：新fill挡住旧回包的等待环、native删除tag后的陈旧候选、冻结行ACK误入普通TBE分类、E状态owner的clean ACK。<a href="tests/directory_notify_test.cc">24项通知合同</a>及<a href="results/directory-notify-current.log">ASan /UBSan记录</a>通过；<a href="tests/check_ruby_hybrid_transport.py">实际运输checker</a>核对真实回包、目录交接、物理破坏与tag删除次序。此前失败只作诊断，不算通过；下面仅使用owner-clean修正后的<a href="results/hybrid-random-build-manifest.json">固定构建</a>。</p>
+<table><thead><tr><th>Hybrid随机配置</th><th>物理退休 /max victims</th><th>owner DATA /clean ACK /sharer ACK</th><th>dirty /clean目录交接</th></tr></thead><tbody>
+<tr><td>2源；256B实际payload +1额外tag/set</td><td>2,010 /1</td><td>544 /26 /207</td><td>1,610 /400</td></tr>
+<tr><td>8源；同上</td><td>1,699 /1</td><td>534 /36 /212</td><td>1,403 /296</td></tr>
+</tbody></table>
+<p>两组都达到1,000次Ruby字节oracle阈值并收尾drain，native backing read为零。<a href="results/ruby-hybrid-owner-clean-check.log">两源因果记录</a> /<a href="results/ruby-hybrid-eight-current-check.log">八源记录</a>及<a href="results/ruby-hybrid-owner-clean-trace.log">两源资源检查</a> /<a href="results/ruby-hybrid-eight-current-trace.log">八源资源检查</a>通过。实际delta success /overflow分别为2 /1、1 /1；但sharing及strictExits均为0。因此这证明启用Hybrid /预测 /差分后的实际单victim运输，不证明H/S准入、H写破坏S之前的真实召回，或两victim原子授权。</p>
+<p><a href="overlay/src/pact/coherent_trainer.cc">CPU定向训练器</a>只经两个真实Ruby sequencer发送普通64B读写，不绑定模拟permission peer，不改placement、预测值或目录字段。首次37操作 /2,005项oracle检查通过但sharing=0：B地址4224属于不同native set，热写后长等待也使region1被重新训练为冷。改为先等待region0的冷窗口、再训练region1，令B=4352与A=0同set，形成共享；A的常量更新却转成S-only，仍不足以证明W_H。最终用普通CPU写入的固定伪随机不可压缩A图像，验证实际W_H +W_S的Pair回退。<strong>访问图像和时序是测试输入，不是placement注入。</strong>失败和未覆盖版本保留，不作为该路径通过证据。</p>
+<h4 id="coherent-hs-evidence">真实H/S：dirty S召回、目录交接，再实际H编程</h4>
+<p><a href="results/coherent-training-raw.log">本次实际运行</a>与<a href="results/coherent-training-raw-build-manifest.json">固定构建身份</a>：native源码<code>21ccba37acd83cb4d57920f4d5b93342ae6180bf9adef9bb577eea4dac4ef3e1</code>，binary<code>7d27cedec311ce8f7833d079836682fb0904370f25ef2017d43d183cd3b249e9</code>。29个操作、1,589项oracle检查，其中23个64B读回共1,472项逐字节比较；sharing=1、strictExits=1。4次实际退休，3次dirty目录交接、1次clean控制通知；仍只有单victim。<a href="results/coherent-training-raw-check.log">因果检查</a>强制核验H(A=0)和S(B=4352)落在同一bank /set /tile，B的真实dirty owner为core0，且H实际编程不早于目录交接与破坏授权；不是仅看统计非零。</p>
+<p>2GHz、1ps全局tick；以A更新进入native的<code>tick=3,641,500</code>为相对cycle0。以下直接来自<a href="results/coherent-training-raw/system.ruby.l2_cntrl0.mlc_gate.native-victim-peer.csv">真实消息轨迹</a>、<a href="results/coherent-training-raw/system.ruby.l2_cntrl0.mlc_gate.cache.retirement.csv">退休轨迹</a>与<a href="results/coherent-training-raw/system.ruby.l2_cntrl0.mlc_gate.cache.commands.csv">物理命令</a>；只是本次定向执行，不是所有配置固定延迟。</p>
+<table><thead><tr><th>实际事件</th><th>全局tick</th><th>相对bank cycles</th></tr></thead><tbody>
+<tr><td>更新接受；图像非压缩，新目标为Pair</td><td>3,641,500</td><td>0</td></tr>
+<tr><td>preflight授权 /向S owner发送INV</td><td>3,646,000</td><td>9</td></tr>
+<tr><td>真实owner DATA到达 /保护捕获完成</td><td>3,653,000 /3,653,500</td><td>23 /24</td></tr>
+<tr><td>最新owner图像经过真实TBE读回</td><td>3,657,000</td><td>31</td></tr>
+<tr><td>dirty数据入目录消息队列</td><td>3,658,000</td><td>33</td></tr>
+<tr><td>实际目录ACK /destroy授权</td><td>3,676,000</td><td>69</td></tr>
+<tr><td>独立S真实tag删除</td><td>3,676,500</td><td>70</td></tr>
+<tr><td>目标W_H开始 /完成</td><td>3,678,000 /3,688,000</td><td>73 /93</td></tr>
+<tr><td>Pair目标W_S完成 /metadata commit完成</td><td>3,692,000 /3,693,000</td><td>101 /103</td></tr>
+</tbody></table>
+<p>这条路径的W_H=20、W_S=8、提交=2cycles均实际执行；103cycles是该native更新到commit的观察值，不是CPU store-to-completion或系统平均访存延迟。<a href="results/coherent-training-raw-resource.log">有限资源检查</a>同时通过阵列 /metadata不重叠、codec依赖、285平面读 /216平面写、19次target-read后编程及1次受保护owner图像交接；<a href="results/coherent-training-raw-predictor.log">预测端口检查</a>核验22次查询 /22次训练 /171次扫描，两周期端口无重叠且收尾无在途。本小节只证明单S退出，真实双victim及有限消息缓冲证据见下方；形式化NoC escape、绑定状态恢复、控制ECC与完整RTL运输仍未验证。新增协议空间见<a href="../research/architecture_v2/混合双域架构设计.html#protocol-storage-gap">架构16.4</a>，不得沿用原18项合计冒充完整空间。</p>
+<p>前一版<a href="scripts/test.py">完整入口</a>加入两 /八源Hybrid和单S定向流以及通知合同后，阶段数由历史255扩至266；后续新增矩阵与正在执行的新整轮见下方。单项通过不替代整轮回归，也不证明性能、能耗、面积或SPEC收益。</p>
+<h4 id="coherent-two-victim-evidence">真实双victim：不同私有owner、两个目录ACK、最新字节回读</h4>
+<p><a href="overlay/src/pact/PactCoherentTrainer.py">新增two_victims参数</a>仅选择普通读写测试序列。先自然形成A=0的H与B=4352的S共享，再让core1持有A的不可压缩脏新图像、core0持有B的脏新图像；这时LLC物理副本都不是最新。新行C=16384映射同set，整块替换同时需要两victims。fixture设4个物理tile、2个额外逻辑tag，让普通逻辑标签替换不先拆散共享；不是强制选择tile或注入预测值。</p>
+<p><a href="results/coherent-two-victims-initial.log">实际运行</a>与<a href="results/coherent-two-victims-build-manifest.json">固定构建身份</a>：native源码<code>e380b3bce082f5d25189e60817931efcaed2016391341a73e751df2edca03e40</code>，binary<code>c371cf2637343bc98d40194113b0586d042a7afb24bfb64ec5a52bac86e377d6</code>。31操作、1,725项oracle检查，其中25次完整读回有1,600项逐字节比较；替换后重新读取A /B，与各自最新CPU写值比较。<a href="results/coherent-two-victims-initial-check.log">强制双victim因果检查</a>要求同一退休事务恰好包含A、B，DATA source分别为1、0，两份owner-captured及owner-image-read、两次dirty目录交接都存在，且目标C的W_H不早于所有ACK与destroy授权。<a href="results/coherent-two-victims-initial-resource.log">阵列 /流水 /TBE检查</a>也通过。</p>
+<p>全局origin tick=3,748,000为相对cycle0。表中比较本次默认缓冲与<a href="results/coherent-two-victims-finite2.log">2槽有限配置</a>的真实事件；<a href="results/coherent-two-victims-finite2-check.log">有限配置检查</a> /<a href="results/coherent-two-victims-finite2-resource.log">资源检查</a>通过。增加的1cycle确实来自有限队列行为，不能用同一理想时间表代替两个运行。</p>
+<table><thead><tr><th>事件 /相对cycles</th><th>默认缓冲</th><th>实际2槽缓冲</th></tr></thead><tbody>
+<tr><td>两victims整体授权并发送INV</td><td>9</td><td>9</td></tr>
+<tr><td>A DATA /一拍保护捕获</td><td>23 /24</td><td>23 /24</td></tr>
+<tr><td>B DATA /一拍保护捕获</td><td>27 /28</td><td>28 /29</td></tr>
+<tr><td>A图像TBE读回 /目录ACK</td><td>35 /73</td><td>36 /74</td></tr>
+<tr><td>B图像TBE读回 /目录ACK</td><td>76 /114</td><td>77 /115</td></tr>
+<tr><td>destroy授权</td><td>114</td><td>115</td></tr>
+<tr><td>A /B真实tag删除</td><td>115 /116</td><td>116 /117</td></tr>
+<tr><td>C W_H开始 /完成；metadata commit完成</td><td>118 /138；140</td><td>119 /139；141</td></tr>
+</tbody></table>
+<h4 id="finite-buffer-evidence">有限缓冲与入口信用：证明实际执行，不宣称形式化escape</h4>
+<p><code>--finite-buffers N</code>要求SimpleNetwork且N≥2，为全部实际MessageBuffer /SwitchPortBuffer设置有限N项，仅内部nativeCommands保持32项。<strong>设置network.buffer_size一项不够：</strong>setup_buffers此前已复制默认0到内部link /router，必须逐对象设置并从config.ini复核。两核86个、八核218个实际队列均被检查；这是消息条目容量，不是Garnet flit /VC模型或已定稿的RTL面积。</p>
+<p>首次有限随机运行在tick41发生官方mandatoryQueue溢出：Sequencer.issueRequest没有单独检查该FIFO，而默认最大在途请求数仍大于4。现同步令每个Sequencer的max_outstanding_requests=N，从请求准入限制队列上界，不用降低随机tester发请求频率掩盖溢出。初始失败日志仍保留，不能算通过。当前<a href="results/ruby-hybrid-2-finite4-admission-check.log">两源4槽因果检查</a> /<a href="results/ruby-hybrid-8-finite4-admission-check.log">八源4槽</a>及对应<a href="results/ruby-hybrid-2-finite4-admission-resource.log">两源资源</a> /<a href="results/ruby-hybrid-8-finite4-admission-resource.log">八源资源</a>均通过；八源<a href="results/ruby-hybrid-8-finite2-check.log">2槽检查</a> /<a href="results/ruby-hybrid-8-finite2-resource.log">资源检查</a>也通过。各随机测试达到1,000次oracle阈值并显式drain，但随机流仍没有共享，不能取代上方定向双victim证据。</p>
+<p>完整入口纳入2 /8源 ×默认 /2槽 /4槽随机矩阵，以及默认 /2槽 /4槽双victim；本轮已重新执行并通过287阶段。有限队列容量断言、正常退出和trace检查提高了实际资源可信度，但任意负载 /拓扑的死锁自由、RTL消息ID与控制ECC、绑定functional /checkpoint仍不由这些测试证明。</p>
+<h4 id="coherent-full-regression">327阶段固定完整回归与历史边界</h4>
+<p>加入真实CPU路径后的整轮正常退出0，完成于UTC <code>2026-10-14T19:05:09.484931+00:00</code>；<a href="results/coherent-cpu-unified-327.json">327阶段固定记录</a> /<a href="results/full-coherent-cpu.log">完整日志</a>。全源码指纹<code>a152cbae6c9dbe82d31f2e8ad9c259b889580d1f9a13e6fb949d609ab73b1b99</code>，native /binary对应<a href="results/coherent-cpu-build-manifest.json">4f06b2b3 /9e2bbc9e固定构建</a>，config仍为<code>6a409a9b9c7ca0a205420589a6cd2a03417555e95e71b7ead7b083fbb2e4231d</code>。结束后全部身份核验匹配，官方tracked diff为空。327包括26项新增阶段，而不是26个应用；多个真实CPU共享应用仍待完成。</p>
+<p>修正busy begin自阻塞后，整轮正常退出0，完成于UTC <code>2026-10-14T18:19:12.378644+00:00</code>；<a href="results/victim-drain-unified-301.json">301阶段固定记录</a> /<a href="results/full-victim-drain.log">完整日志</a>。全源码指纹<code>342dbecca79ee97fcf78eefc2a274cf31d9868481d0e9c6c68614834d3243e7c</code>，native /binary仍对应<a href="results/coherent-checkpoint-build-manifest.json">f6619071 /e2098e96固定构建</a>，因为本轮只新增RTL /测试入口，不修改native。结束后全部身份核验匹配，官方tracked diff为空。单元模块的回归通过不等于已接通RTL NoC；scope字段保留这项限制。</p>
+<p>新增checkpoint后的整轮命令<code>python3 scripts/test.py --loads 10000 --unified-ruby</code>正常退出0，完成于UTC <code>2026-10-14T17:50:16.829473+00:00</code>；<a href="results/coherent-checkpoint-unified-297.json">297阶段固定记录</a> /<a href="results/full-coherent-checkpoint.log">完整日志</a>。全源码指纹<code>be121ab7de8b4d3601b13c25ddbad13735dde99042dc0cb23c2b3c5bcc39022a</code>，native /binary身份对应<a href="results/coherent-checkpoint-build-manifest.json">checkpoint固定构建</a>；结束后核验一致，官方tracked diff为空。它覆盖drain后functional与确定性单L2 warm checkpoint，但不包含随后新增的独立RTL退出模块。</p>
+<p>命令<code>python3 scripts/test.py --loads 10000 --unified-ruby</code>正常退出0，完成于UTC <code>2026-10-14T15:40:45.340881+00:00</code>；<a href="results/coherent-hybrid-finite-unified-287.json">固定整轮记录</a> /<a href="results/full-coherent-hybrid-finite.log">完整日志</a>。全源码指纹<code>07919b9c56c12026d99db2fff3e9e922638684b9796db985975fdbfb3a9525a9</code>，native /binary /config对应上方双victim构建；结束后再次核验匹配，官方tracked diff为空。287包含编译与测试阶段，不是287个benchmark或覆盖所有输入的形式化证明。</p>
+<p>该历史版本重跑C++ /RTL /packet /x86 /Ruby及有限缓冲矩阵，其functional /checkpoint当时均拒绝。后续版本的drain后functional与warm checkpoint另列，<strong>不等于287已验证新接口</strong>；完整RTL运输、在途访问及通用checkpoint仍未完成。</p>
+<h4 id="warm-coherent-checkpoint">真实warm checkpoint：编码、权限、私有最新图像与替换状态一起恢复</h4>
+<p><a href="overlay/src/pact/checkpoint_ruby.cc">独立PactCheckpointRubySystem</a>覆盖checkpoint保存 /加载接口，不调用默认Ruby的CacheRecorder cooldown /warmup；没有修改官方tracked文件。既有RubySystem仍用于非checkpoint配置。保存时全系统drain，保持H/S与Delta实际布局，并分别保存私有L1的完整最新图像、L2纯权限元数据、目录归属、原始set /way、LRU时间戳；native沿用受保护的真实编码 /ECC /模式 /预测器 /采样与端口事件序列化。新<a href="overlay/src/pact/PactCheckpoint.py">LRU派生类</a>只公开保存 /恢复其时间戳，不改变运行期替换算法。</p>
+<p>缓存通过公开lookup /allocate接口访问；checkpoint时扫描声明的内存范围，也覆盖stock getAddressAtIdx隐藏的Invalid保留tag，不维护运行期无界地址历史或逻辑数据影子。恢复时用仅在恢复调用内存在的占位项保持原始way，结束前全部移除；此操作不是运行期迁移。快照解析与布局 /地址 /权限 /时钟检查在发布前完成。保存依赖正确的排空；LL/SC、HTM、通用bank resourceStalls、随机化与多L2均明确不在当前验证范围。</p>
+<p>初次保存 /继续通过，但恢复后LLC sharer丢失导致非法L1转发。逐字段导出的实际快照定位到allocate调用Entry.setRubySystem清空NetDest；已将sharer位恢复移到分配之后。<a href="results/coherent-checkpoint-sharers-check.log">修正后完整定向对照</a>与<a href="results/coherent-checkpoint-resource.log">恢复段阵列 /流水 /TBE检查</a>通过；失败仅作诊断，不算通过。实际保存 /继续与恢复 /继续均验证9条保存行，39个普通Ruby操作，checkpoint tick=6,372,000、end tick=9,113,000；实际checkpoint里确实存在A=0 /B=4352的H/S与C=64的Delta，不以fixture意图代替布局证据。</p>
+<p>保存文件与恢复后立即再保存的文件，协议cache /directory /LRU /数据快照、native编码 /策略快照、gate generation /metadata generation /metadata issue时刻共<strong>5项字段字节相同</strong>。继续段<strong>54条物理命令、170条pipeline事件、261条TBE事件、74条predictor事件逐行相同</strong>；未生成默认cache.gz回放文件。构建身份见<a href="results/coherent-checkpoint-build-manifest.json">固定manifest</a>：native源码<code>f661907161e279b1b5095b833f52d5baee7e6b0ae57aa9991693231a18e75e35</code>、binary<code>e2098e960c6999b103137d5f137c30cdb18a761a498f9951b5adcf23ad2463a3</code>。这些只证明本次排空确定性单L2执行，不宣称任意系统恢复或硬件掉电持久性。</p>
+<p>复现入口：<code>python3 tests/check_coherent_checkpoint.py gem5/build/PACT_RUBY_X86/gem5.opt</code>。保存 /加载对照与恢复资源检查已纳入<a href="results/coherent-checkpoint-unified-297.json">通过的297阶段整轮</a>；<a href="results/full-coherent-checkpoint.log">固定完整日志</a>。该checkpoint机制是模拟器软件支持，不作为新增硬件面积、器件抗辐射或耐久性收益。</p>
+<h4 id="coherent-functional-evidence">drain后functional访问细节与此前固定构建</h4>
+<p>固定<a href="results/coherent-functional-build-manifest.json">本次构建身份</a>：native源码<code>e33e893fedcbab8b4d546290a3aac261e3d5fa65359559d81ba8cc602d43e75a</code>、binary<code>8268935e3f9bbdd290d20f33867d6444c12d09a670caea20b97dbc9dbabc0625</code>。<a href="results/coherent-functional-mask.log">2槽实际运行</a> /<a href="results/coherent-functional-default.log">默认缓冲运行</a>均正常退出；各8次functional读、4次写、512项字节比较 /524项检查，通过后恢复13次普通timing读；全序列38个普通Ruby操作、2,729项累计oracle检查。<a href="results/coherent-functional-mask-check.log">协议因果检查</a>、<a href="results/coherent-functional-mask-resource.log">真实阵列 /流水 /TBE检查</a>以及<a href="results/coherent-functional-negative-check.log">未drain负例</a>通过。</p>
+<p>新路径只在<strong>全系统drain后的调试语义</strong>下运行。A /B的最新值在不同私有dirty owner，LLC编码副本故意较旧；C的私有副本被实际访问序列驱逐，但其非零编码H仍在LLC。初始functional读验证私有最新数据及真实H /ECC /codec读取；zero-enable写保留C；masked A只改使能字节且不破坏独立B；legacy-empty使能写修改B；不可压缩全行图像修改C。所有修改行随后走真实NoC /内存 /编码安装 /读取路径，而非只用functional读回证明。</p>
+<ol><li>官方Ruby的<code>testAndWrite</code>不检查byte-enable。新<a href="protocol-extra/PACT_Native-L1cache.sm">L1派生协议</a>让普通调试写留给LLC，不提前污染私有最新图像；normal timing状态机未改。自己的<a href="scripts/make_native_peers.py">可复算转换</a>保留官方BSD声明，不读师兄代码，也不从外部C++访问生成器私有目录字段。</li><li>Ruby可以先调用目录functional写，且原包可在后续回调前成为WriteResp；Packet的掩码判断只对WriteReq成立。LLC按<strong>Request中的实际mask</strong>显式合并，<a href="protocol-extra/PACT_Native-dir.sm">目录派生协议</a>用独立包做实际内存RMW，不修改遍历中的原包命令。首次失败的日志 /调试轨迹保留，不能计为通过。</li><li><a href="overlay/src/pact/slicc_gate.cc">gate</a>检查drain、有限身份 /victim /query状态，借真实层级取得最新完整图像，合并mask，向真实目录内存口写入并读回校验，然后通过公开functional钩子的有类型控制标记撤销目标私有副本和目录占有；这些是调试控制，不伪造timing ACK。</li><li><a href="overlay/src/pact/mlc_cache.cc">native</a>仅接受已绑定协议adapter的排空授权，读取实际编码数组，或在完成真实内存交接后移除目标映射。移除H时保留并提升独立S，调试写不要求把膨胀行强塞进32B域；下一次timing填充再由正常分配器决定Pair /H /S和必要的真实退出。</li><li>没有常驻addr→64B逻辑影子；调试图像只在调用栈 /Packet中短期存在。功能路径不计成零周期运行期写优化，不伪发W_H /W_S或改变器件时序；它不用于论文性能 /能耗计算。</li></ol>
+<p>复现：<code>gem5/build/PACT_RUBY_X86/gem5.opt -d results/my-functional configs/ruby_native_llc_probe.py --coherent-functional --finite-buffers 2 --mem-size 1MiB</code>，之后运行<code>python3 tests/check_coherent_functional.py results/my-functional &lt;实际运行日志路径&gt;</code>与<code>python3 tests/check_trace.py results/my-functional</code>。两种配置、负例和派生源码复核已在<a href="results/coherent-functional-unified-295.json">295阶段历史整轮</a>通过，随后也在<a href="results/coherent-checkpoint-unified-297.json">297阶段</a>重跑通过。直接cache端口的绑定functional绕过、在途修改、通用checkpoint和全RTL运输仍有明确保护 /未实现，不将本小节扩大为全部支持。</p>
+<p><a href="protocol-extra/PACT_MLC_NATIVE.slicc">新协议</a>与原PACT阶段0及官方MESI参考并存，同一binary中可选择。<a href="protocol-extra/PACT_Native-L2cache.sm">独立L2数据路径</a>以固定版本官方MESI控制为基础，保留BSD版权声明，不读取师兄的修改。<a href="scripts/make_native_l2.py">可复算转换</a>逐项修改数据动作与回收时机；<code>--check</code>比较实际文件与生成结果。<a href="gem5/build/PACT_RUBY_X86/mem/ruby/protocol/PACT_MLC_NATIVE/L2Cache_Entry.hh">生成的Entry</a>没有m_DataBlk；仅有权限 /sharer /owner /dirty元数据。8项协议TBE可以保存短期最新图像，不能误称无任何临时数据缓冲。</p>
+<p>实际路径是：L1 /目录消息 → <a href="overlay/src/pact/slicc_gate.cc">有限SLICC gate</a> → <a href="overlay/src/pact/ruby_data.cc">受保护异步endpoint</a> → native编码阵列。填入 /owner回写必须等WriteResp，再发真实ReadReq读回编码图像；只有实际完成后才允许SLICC发送数据或更改状态。命中、替换snapshot同样要真实读取，不从Entry中复制旧逻辑行。目录MEMORY_ACK后先向native发typed InvalidateReq，接收真实ACK、消费完成记录后才释放逻辑tag，防止新fill提前占用旧物理空间。</p>
+<p>等待期间记录实际队列消息身份，并锁定替换候选。被stall队列重新唤醒的消息即使在ordered队列里也会重新排到前面；当前实现用<strong>消息身份匹配 + 冲突队首delayHead一cycle</strong>处理，不能仅按port /地址认领另一条消息的完成。最终测试保留原来的随机化与无序输入；FIFO尝试失败没有纳入通过证据。这里的Message指针是模拟器身份，<strong>尚不等于完成RTL消息ID、控制ECC或面积计费</strong>。</p>
+<div class="table-wrap"><table><thead><tr><th>实际Ruby配置</th><th>字节oracle阈值</th><th>纯读取 /写后读回事务</th><th>实际目录释放</th><th>端口收尾 /身份冲突</th></tr></thead><tbody>
+<tr><td>2源；512B、4sets ×2ways</td><td>1,000</td><td>4,587 /5,819</td><td>4,399</td><td>0在途；34,572次冲突</td></tr>
+<tr><td>8源；256B、2sets ×2ways</td><td>1,000</td><td>4,176 /5,231</td><td>4,037</td><td>0在途；53,821次冲突</td></tr>
+</tbody></table></div>
+<p><a href="configs/ruby_native_llc_probe.py">配置</a>显式2GHz /1ps、8项gate /8项endpoint /8项协议TBE，峰值gate事务3。小缓存用于逼出真实回写、回包和替换，不是论文目标容量或真实平台标定。RubyTester达到阈值后不再安排新issue事件；继续5,000cycles处理已发工作，再调用真实m5.drain。<a href="results/ruby-native-llc-2-drained-check.log">两源字节 /因果checker</a>与<a href="results/ruby-native-llc-8-drained-check.log">八源checker</a>确认所有gate事务已消费；<a href="results/ruby-native-llc-2-drained-trace.log">两源资源检查</a>和<a href="results/ruby-native-llc-8-drained-trace.log">八源资源检查</a>另确认native流水 /TBE无残留、实际端口不重叠、编程在ECC /target读完成后发生。</p>
+<p>native严格模式禁止物理resident缺失时读下层。备用内存不在系统地址图中，<strong>passing run的native backing读写为零</strong>；内存流量必须走原Ruby目录。当前Pair协议先保持逻辑tag，直到目录责任与物理释放完成，因而不存在native自主物理victim；若出现则fail-stop，不伪造latest数据或绕过Ruby。<a href="results/native-slicc-build-manifest.json">专项构建身份</a>为native fingerprint <code>074608e81593cfc2d92082a890bd3faf80cca46f48a7409e3e6516423a043289</code>，binary SHA <code>6a1dc1f5a14311f3dda279cefeae91c3849db56805ad87105158829f58e4964c</code>。</p>
+<p class="note">上方Pair表属于此前255阶段，不替代当前Hybrid /functional /warm checkpoint证据。实际CPU程序或SPEC、完整RTL消息运输对应与ASIC面积不由本表证明。有限队列随机执行和drain也不是形式化NoC死锁证明；原18项容量不含新增gate等协议结构。</p>
+<p>当前定向运行日志：<a href="results/ruby-pact-control-2-current.log">两源</a> /<a href="results/ruby-pact-control-8-current.log">八源</a>；分别在1,378,081 /1,196,281ticks完成1,000checks，均使用1GHz /1ns tick和100,000cycles tester watchdog。这是独立协议命名空间的控制验证，不是多核真实CPU、排空 /公平性或新MLC LLC证明。原官方MESI仍在同一binary中，完整回归另行重新检查，不能以PACT检查代替官方对照。</p>
+<p>新增<a href="overlay/build_opts/PACT_RUBY_X86">PACT_RUBY_X86</a>开启官方MESI_Two_Level /Ruby与x86；未替换官方L2动作时仍是SRAM式DataBlock对照，不能称为新MLC LLC。<a href="overlay/src/pact/ruby_data.hh">PactRubyData</a>提供submitRead /submitWrite、ready、getData、retire及Consumer唤醒；<a href="configs/ruby_data_probe.py">接口配置</a>只连接真实PactMlcCache timing端口，没有Ruby L1 /directory。源码出现不代表测试通过，执行状态以页首和日志为准。</p>
+<pre>Ruby前端（后续接入） / 独立接口测试器
+ → submitWrite(full DataBlock64, token, semantic_update, data_dirty)
+ → ≤8条活跃事务与有限发送FIFO → 真实MLC WriteReq
+ → 输入TBE /encoder /policy /victim /目标ECC /program /commit → WriteResp
+ → 真实ReadReq读回（不能用原始输入DataBlock应答）
+ → 实际MRAM sense /ECC /decode /response，或已驱逐后真正下层refetch
+ → 吸收传输delay并对齐时钟 → 1cycle受保护响应捕获 → ready
+ → getData校验576-bit暂存字 /scrub /复制给调用方 → retire才复用slot
+submitRead也走真实ReadReq，不走每行完整DataBlock shadow。</pre>
+<p>write ACK不是数据ready；读回可能因其他事务驱逐而真正miss，阵列、内存、排队与接口周期都收费。8个slot最多保留8×72B=576B受保护返回载荷；发送前Packet最多另持有8×64B=512B原始输入。地址 /token /phase /控制与宿主指针尚未打包 /保护，不能按C++ sizeof计ASIC面积。没有常驻addr→64B逻辑行表，不代表新增缓冲和读回零开销；旧18项预算未包含这层接口。</p>
+<table><tr><th>写类型</th><th>semantic_update /data_dirty</th><th>实际含义</th></tr>
+<tr><td>clean fill</td><td>0 /0</td><td>新owner为clean；不训练为应用更新；输入必须对应下层最新图像</td></tr>
+<tr><td>dirty owner返回</td><td>0 /1</td><td>保存dirty并承担WB责任，不虚增行写历史</td></tr>
+<tr><td>应用更新</td><td>1 /1</td><td>dirty、写历史和更新训练均处理</td></tr>
+<tr><td>clean rewrite到原dirty owner</td><td>0 /0</td><td>dirty_new=data_dirty OR old_dirty，不能清掉旧责任</td></tr>
+<tr><td>应用更新却clean</td><td>1 /0</td><td>接口和核心拒绝，不静默丢最新值</td></tr></table>
+<p><a href="overlay/src/pact/write_info.hh">PactWriteInfo</a>使用Request extension，不占用ISA标志；仅支持对齐64B完整WriteReq。semantic与dirty写入实际保护字，由PLAN_READ消费，核心分别处理；普通CPU写和单包RMW保持原含义。<a href="tests/write_semantics_test.cc">13项ASan /UBSan检查</a>已验证dirty return不加历史、clean rewrite不清dirty、非法更新不改变保存状态；与RTL独立req_update /req_dirty更一致。</p>
+<p><a href="overlay/src/pact/ruby_data_tester.cc">新接口oracle</a>已在Hybrid、Pair-only与30.125ns内存三配置运行：每配置<strong>244操作、53,681项检查、360个实际MLC请求、25次端口retry、237次拒绝、576次单错纠正、244次Consumer唤醒</strong>。236条顺序事务均在Ready至少1cycle后由真实通知消费；最后8项全部Ready后再至少保留1cycle。输入DataBlock被poison，实际写ACK后仍发真实ReadReq，不能用原输入应答。配置显式1ps tick、2GHz、1,000,000cycles watchdog。</p>
+<p><a href="tests/check_ruby_data.py">检查器</a>按地址FIFO将每个发出的包一一关联到Native lookup，并核验命令、地址、标志与origin时间；不同地址允许受锁 /端口等待重排，当前Hybrid /Pair /fractional各有4个重排位置。原检查器错误假设全局lookup顺序等于发包顺序，据真实轨迹修正，未删除逐包因果 /数据检查。<a href="tests/check_ruby_data_negative.py">七项负向检查</a>均通过：提前消费、错误token、未对齐地址、非法dirty组合以及读 /写回复命令错配为SIGABRT（-6）；双错的C++runtime_error由Python simulate绑定转成RuntimeError，退出1且报告uncorrectable ECC。不是统一要求所有错误都abort，也不证明硬件故障恢复。</p>
+<h3 id="reply-command">真实回复的命令校验：拒绝把错误ACK当作完成</h3>
+<p><a href="overlay/src/pact/ruby_data.cc">response路径</a>现在要求每个实际ReadReq只能收到ReadResp，每个WriteReq只能收到WriteResp；检查先于done记录、数据捕获、phase变更及后续事件调度。地址、长度、token、phase和error检查仍保留。写后读回的两个包分别校验，WriteResp仍不是数据ready。此校验是接口正确性约束，不新增预测 /分配机制，也未据此声称硬件时序或面积改善。</p>
+<p>新增read-command /write-command诊断：只篡改下层真实返回包的命令，保留真实请求及返回过程，不合成完成。两用例均以明确的命令错配信息和-6退出；独立检查CSV严格只有submit与对应issue，不能出现done、ready、retire，错误WriteResp也不得触发后续读回。<a href="results/ruby-reply-command-negative.log">七项定向结果</a>、<a href="results/ruby-data-negative-read-command.log">读回复错配</a>、<a href="results/ruby-data-negative-write-command.log">写回复错配</a>与<a href="results/build-ruby-reply-command.log">当前Ruby binary编译日志</a>均保留。故障注入标志仅为模拟器诊断，不纳入硬件模块容量预算。</p>
+<div class="table-wrap"><table><tr><th>配置</th><th>阵列命令 /编程</th><th>保护感知 /响应</th><th>证据</th></tr>
+<tr><td>Hybrid，30ns</td><td>515 /384</td><td>131 /244</td><td><a href="results/ruby-data-check-hybrid.log">数据与通知</a> · <a href="results/ruby-data-trace-hybrid.log">实际流水 /TBE</a></td></tr>
+<tr><td>Pair-only，30ns</td><td>630 /500</td><td>130 /244</td><td><a href="results/ruby-data-check-pair.log">数据与通知</a> · <a href="results/ruby-data-trace-pair.log">实际流水 /TBE</a></td></tr>
+<tr><td>Hybrid，30.125ns</td><td>515 /384</td><td>131 /244</td><td><a href="results/ruby-data-check-fractional.log">数据与通知</a> · <a href="results/ruby-data-trace-fractional.log">实际流水 /TBE</a></td></tr>
+</table></div>
+<p>上表已核对本次232阶段回归生成的实际轨迹，与此前213阶段一致；早先定向版本的516 /386等数值不作为当前统计。功能字节oracle相同，不要求不同策略版本具有相同阵列指令数；不能将这项变化归因于回复命令校验的节能收益。旧<code>tests/check_ruby_targeted.py</code>会读取已有手工轨迹，不能仅凭重新运行检查器就证明新binary执行过那些轨迹；当前复核应使用下述完整入口重新模拟。以上阵列次数是小型接口功能fixture统计，不能当作SPEC性能、能耗或新LLC收益；也不证明owner召回、Ruby functional /checkpoint、消息死锁或CPU内存序。</p>
+<p>当前完整回归入口：<code>python3 scripts/test.py --loads 10000 --unified-ruby</code>。该开关显式启用原有--cpu与--ruby全部检查，统一选择已验证的Ruby /x86二进制；PA边界与RMW非法配置两个子检查器也接收实际二进制路径，避免暗中使用旧PACT。默认多目标入口仍保留；统一入口无需等待无ISA或Ruby关闭的单独构建，最终JSON记录每条实际命令与所用manifest。此接口选择不改变cache策略、协议或断言，源码在回归期间冻结。</p>
+<h3 id="plan-commit">一致性preflight前置条件：策略状态只在实际COMMIT推进</h3>
+<p>此前C++的writePlan在选中替换候选时修改cursors，在规划新的单域压缩安装时执行phases++。如果以后Ruby拒绝某个victim计划，或事务在破坏前取消 /重试，数据尚未改变但候选顺序已改变。新增<a href="tests/plan_commit_test.cc">独立测试</a>在修正前实际失败，见<a href="results/plan-commit-before-fix.log">失败证据</a>。</p>
+<p>Plan现带advanceCursor /advancePhase两个临时标志；规划和reserve→unlock不更新这两份持久策略状态，在实际Commit中执行cursor=tile+1与phase++。乱序提交累加当前相位，不用规划时的旧相位覆盖新值。只在破坏前允许取消预约，不能将已执行H编程的事务当作无副作用回滚。</p>
+<p>611项检查覆盖100次未提交小行规划、100次替换拒绝、reserve→unlock逐字节保存状态不变、编程但尚未Commit时策略不变、命中重写不改变新安装相位、两个不同tile乱序提交不丢推进，以及下一候选由实际提交游标确定。另有<a href="results/core-plan-commit-current.log">407,559项核心数据 /ECC检查</a>、60,000随机操作通过。</p>
+<p><strong>范围限制：</strong>逐字节无副作用测试关闭predictor，并采用deferredData，避免规划时免费感知victim。本修改不撤销已经发生的预测查询、时钟老化或输入更新观察；不能据此称writePlan整体是纯函数。两个标志是C++Plan中的模拟瞬态，尚未打包进受保护控制字；理论至少2bits /在途Plan，不据host sizeof算面积。持久checkpoint字段布局未变；与RTL多事务路径的COMMIT延后策略更接近，但全bank逐拍等价与真实Ruby preflight仍未实现。</p>
+<h3 id="victim-drain-contract">victim退休屏障：功能合同与native绑定</h3>
+<p><a href="core/victim_drain.hh">VictimDrain</a>每个事务最多两条victim，每条记录地址、8-bit待失效sharer mask、独占owner、arrayCurrent、dirty和交接状态。独占owner与sharer不能重叠；arrayCurrent=false必须有可召回owner。它不存常驻逻辑行，最多保留两份64B待退休图像，各以TbeWord的64+8B保护，即<strong>144B暂存载荷 /事务</strong>；控制、token与状态暂为未保护C++标量，不能据此声称完整171B硬件记录、SRAM端口或面积已实现。</p>
+<p>arrayCurrent=false时拒绝以旧LLC图像填充；只有匹配token、地址和独占sender的完整ownerData可提供最新值。sharer ACK逐位消去，重复 /错误sender拒绝；owner数据回复隐含其召回完成。脏图像即使已取得，<code>canDestroy</code>仍为false，直到调用方确认下层或受保护退出队列真正接受责任。<code>handoff(...,false)</code>保持责任，不能因“准备发送”释放tile。只有全部回复与必要脏交接完成才允许retire；旧token不能修改重用地址。</p>
+<p><a href="tests/victim_drain_test.cc">998项检查</a>覆盖两个sharer ACK、远端最新数据、LLC当前图像捕获的全部24种事件排列；不完整回复 /未交接不允许破坏，两owner不能仅交接一条；错误 /重复 /旧token、非法metadata、clean路径、576个位的单错纠正与双错拒绝交接，以及ownerExpected /dirty查询。token在外部不得过早重用，handoff接受信号必须由真实责任接管事件驱动，本组件不替调用方证明这些条件。</p>
+<p class="warning"><strong>本小节是早期permission peer合同夹具，不是真实Ruby证明。</strong>真实消息、双victim及drain后functional的后续接入另见页首。此夹具不证明多核LLC、形式化NoC进展、控制ECC、sticky硬件fatal或完整RTL端口仲裁；保存完整绑定一致性状态仍未实现。</p>
+<h3 id="native-retirement">真实native接入：预约、最新来源、回写ACK与破坏授权</h3>
+<h3 id="directory-release">目录驱动行释放：核心与真实端口专项通过，尚非Ruby绑定</h3>
+<p>目录撤销一个逻辑行后，native不能继续保留旧tag并在后续替换时再次写回旧值。新增<a href="core/manager.hh">releasePlan</a>要求显式的已完成责任交接合同，只生成lookup后2cycle metadata COMMIT，不感知 /重写数据域，不重复WB，也不推进安装cursor /phase。Pair /H /S /Delta单owner释放为E；HS释放S owner保留H，释放H owner则把原S owner提升为S-only主owner，字节与dirty属性保留。physical旧字节可以残留，但释放后的地址lookup必须miss。</p>
+<p><a href="tests/release_plan_test.cc">2,099项单元检查</a>覆盖未授权 /未对齐 /PA48错误、规划与取消无副作用、tile锁、六种布局与1,000次dirty释放 /重装；<a href="results/release-plan-test.log">当前完整回归中的核心记录</a>证明核心合同及survivor，不证明真实一致性责任来源。</p>
+<p>新增<a href="overlay/src/pact/release_info.hh">PactReleaseInfo</a>携带64-bit ticket，仅用于对齐64B InvalidateReq；需绑定的<a href="overlay/src/pact/retirement_client.hh">协议client</a>独立确认该address /ticket已经完成最新数据责任交接，默认DENY。client必须保持freeze直到实际InvalidateResp被上游接受，随后releaseFinished才回收ticket。native命中路径预约tile并执行metadata commit，miss路径只支付lookup与幂等ACK，不读取backing。此接口不接受ISA写标志伪装，不把readonly预测当作授权。ticket /release标量尚为未保护host控制，不能计作完成的RTL或零硬件开销。</p>
+<p><a href="overlay/src/pact/release_tester.cc">新增真实端口夹具</a>通过独立handoff RequestPort与native mem_side共享<a href="configs/release_probe.py">NoncoherentXBar /backing oracle</a>。模拟上层owner产生与旧阵列不同的最新64B图像，只有实际WriteReq被backing接收且WriteResp回到协议peer后，ticket才可授权。背压首次InvalidateResp 80cycles，期间同地址ReadReq必须被native拒绝；只有上游接受ACK后，releaseFinished才能解除freeze。测试随后先读survivor、再做fresh-ticket幂等miss释放和两条RAW压力写，最后才重试此前被拒绝的读并重新填入最新数据。这个顺序避免refill自身替换survivor而污染释放检查。</p>
+<div class="table-wrap"><table><thead><tr><th>真实端口配置</th><th>字节 /控制检查</th><th>native请求</th><th>结果证据</th></tr></thead><tbody>
+<tr><td>HS释放H，原S提升为S-only</td><td>657</td><td>17</td><td><a href="results/release-check-hs-main.log">独立checker</a> · <a href="results/gem5-release-hs-main.log">模拟器日志</a></td></tr>
+<tr><td>HS释放S，原H保留为H-only</td><td>590</td><td>17</td><td><a href="results/release-check-hs-side.log">独立checker</a> · <a href="results/gem5-release-hs-side.log">模拟器日志</a></td></tr>
+<tr><td>Pair释放为空</td><td>617</td><td>11</td><td><a href="results/release-check-pair.log">独立checker</a> · <a href="results/gem5-release-pair.log">模拟器日志</a></td></tr>
+</tbody></table></div>
+<p>三组均由<a href="tests/check_release.py">独立CSV检查</a>确认：无排队时命中从到达至COMMIT为4cycles（2cycle lookup /等待 +2cycle提交），miss ACK为2cycles；释放事务没有阵列sense /program、TBE /codec事件或backing访问。HS中两个初始读来自同tile不同域，释放后的survivor仍从同一原域返回正确字节。随后压力替换没有选到被释放的ghost tag，也没有native重复写回外部已交接地址；重新读取经实际backing返回最新图像。上述数字不是系统级平均延迟、PPA或deadlock证明。</p>
+<p><a href="tests/check_release_negative.py">八种负例</a>覆盖早于WriteResp、非live ticket（stale case注入尚未发布的generation）、地址不匹配、client拒绝、zero ticket、错误command、混入write-info和未带typed extension，均在native任何命令 /完成回调之前fail-stop；<a href="results/release-negative.log">完整负例记录</a>不能等同于硬件错误恢复或已经覆盖所有旧ticket重放场景。首次路由初始化失败及第二次夹具refill顺序错误未纳入通过证据；最终测试使用<a href="results/release-port-build-manifest.json">固定构建身份</a>，native fingerprint为<code>8ea66f0bb831fcc5680bede1c62e93ae6401c97263a97a0bb3bfcf56e4a73964</code>。</p>
+<p>完整入口新增release核心两阶段、三组sim /checker /资源trace共九阶段和负例一阶段，从236扩为248；本轮19:37整轮通过。这里的协议peer仍是夹具，<strong>未接SLICC owner /sharer transport</strong>。绑定状态的checkpoint恢复虽增加直接拒绝及“恢复后再bind”拒绝，但尚无这两条的定向恢复测试；真实协议状态保存与release控制字段的RTL保护仍未实现。</p>
+<pre>writePlan(deferredData=true) → reserve tile
+ → retirementPreflight(slot, origin+1 token, target, ≤2 victim address/dirty)
+   reject: no protocol reservation → unlock tile → replan (no MRAM /metadata destruction)
+   grant: validate whole victim list → VictimDrain.begin → start actual response transport
+ → all sharer ACKs + matching exclusive-owner 64B data
+ → owner capture 1cycle → complete-replies wake 1cycle → recompute dirty /exit credits
+ → local latest: real MRAM sense /ECC /decode → TBE IMAGE_WRITE /READ
+   remote latest: no stale array sense → protected retirement-word read 1cycle
+                 → TBE IMAGE_WRITE 1cycle /IMAGE_READ 1cycle (source=Owner)
+ → actual backing WriteReq → matching WriteResp → dirty responsibility handoff
+ → every victim canDestroy → retirementFinish → DropSide /W_H /W_S /COMMIT
+ → normal native request response → release original transaction</pre>
+<p><a href="overlay/src/pact/retirement_client.hh">PactRetirementClient</a>仅承载地址 /dirty及所有权元数据，不持有常驻逻辑数据。preflight须全体接管或完全拒绝；拒绝时native释放tile，再以COMMIT-only cursor /phase重规划，不能持锁等待需要同tile的旧协议事务。grant后冻结全部victim；ownerData只能来自匹配slot、64-bit live token、地址和sender的完整图像。重复回复包括“正在1cycle捕获”的重复，也会拒绝。接口假定回包在native时钟沿交付，NoC /协议延迟由调用方收费，不把C++虚调用视为已综合目录端口。</p>
+<p>dirty按原native责任 OR 协议metadata OR owner回包合并；owner回包可能把原clean victim变成dirty，因此在全部回复完成后重新计算退出信用及读步骤。arrayCurrent=false时删除旧victim感知 /解码步骤，避免旧阵列值或其ECC错误被当作最新数据。local dirty仍从真实编码域读取；remote dirty先读取实际退休保护字，再通过既有四平面RAM写入 /读回，<a href="core/tbe_image.hh">受保护descriptor</a>增加Owner=3（MLC=0、backing=1、generated=2）。地址、role和source不能在交接中改变，不能直接用callback输入绕过TBE回答WB。</p>
+<p>实际backing回复同时验证pending状态、slot、origin、地址、64B长度、ReadResp /WriteResp、error及对应victim。仅有效WriteResp会释放dirty责任和退出信用；“已发包”或“内存夹具已写入”不是放行事件。DropSide /W_H /W_S /COMMIT前均经过canDestroy，授权后才通知client撤销victim目录。目标行的协议发布还必须等普通native WriteResp，不能在retirementFinish时误判目标安装完成。</p>
+<p>新增专用载荷的保守预算：每个退休事务两份72B保护字，最多<strong>144B</strong>；每份owner捕获最多另持有一份64B输入，两份共<strong>128B</strong>，合计272B /退休事务。默认6普通TBE /bank、8banks的并发载荷保守上界为13,056B；若RTL给8个slot均配专用空间则17,408B。捕获串行化可能允许共享暂存，尚未证明相应生命周期与反压，因此这些数字不是硬件最小值或完整实现总额。host token /phase /mask、virtual client、事件描述符及控制保护尚未逐字段硬件化；原18项未计这层。retirement-word读收费1cycle，但尚未提供共享有限端口 /RTL映射证明。</p>
+<p><a href="configs/retirement_probe.py">实际配置</a>使用1bank /1set、Hybrid四tile或Pair两tile、2GHz /1ps tick和100,000-cycle watchdog。<a href="tests/check_retirement.py">独立因果检查器</a>要求Hybrid确实以正常预测训练形成H/S并退休两victim；不注入布局或force-share。模拟owner修改A最新值，旧阵列仍为旧值；WB字节和后续真实refetch均与独立oracle逐64B比较。协议busy拒绝期间实际旧victim读必须完成；一个真实WriteResp扣留80cycles时，另一个tile的实际命中读仍须完成。ACK-first /owner-first及保护字bit0 /bit575单错用例加入完整回归；<a href="tests/check_retirement_negative.py">七项负向用例</a>检查错误身份、重复、双错和错误backing回复，逐项验证未发破坏命令。</p>
+<p>夹具调试保留<a href="results/retirement-hybrid-initial.log">初次失败</a>：最初clean fill与backing种子不一致，且冷 /热训练不足以形成H/S。修正backing初值与热更新后，又发现有限单槽训练与sweep使相邻冷样本只完成一次训练；错开两个冷观察的窗口后保留“双victim必须成立”的断言。旧读完成与后续grant可以同一时钟沿，跨CSV的检查用≤，并以runtime的probe完成标志与native tile预约补充事件次序；没有去掉字节oracle或降低victim要求。</p>
+<table><tr><th>完整回归退休夹具</th><th>数据 /控制检查</th><th>native请求 /最大victim</th><th>当前证据</th></tr>
+<tr><td>Hybrid，ACK-first</td><td>551</td><td>13 /2</td><td><a href="results/retirement-check-hybrid.log">独立因果 /字节</a> · <a href="results/retirement-trace-hybrid.log">阵列 /TBE</a></td></tr>
+<tr><td>Hybrid，owner-first</td><td>551</td><td>13 /2</td><td><a href="results/retirement-check-owner-first.log">独立检查</a></td></tr>
+<tr><td>Pair，ACK-first /owner-first</td><td>各532</td><td>各7 /1</td><td><a href="results/retirement-check-pair.log">ACK-first</a> · <a href="results/retirement-check-pair-owner-first.log">owner-first</a></td></tr>
+<tr><td>Hybrid，实际owner word bit0 /bit575单错</td><td>各551</td><td>各13 /2</td><td><a href="results/retirement-check-single-zero.log">bit0</a> · <a href="results/retirement-check-single-last.log">bit575</a></td></tr>
+<tr><td>七项负向回复 /ECC</td><td>各自精确exit及原因</td><td>不允许破坏命令</td><td><a href="results/retirement-negative.log">完整负向记录</a></td></tr></table>
+<p>Hybrid每组7次preflight拒绝，Pair每组20次；所有组均观察到旧victim读进展、80cycles真实WB回复反压下的不同tile进展、一次实际Owner来源TBE图像读回及三次真实dirty WB。这些是夹具覆盖，不是吞吐或论文性能收益。六组的所有阵列 /pipeline /TBE轨迹均重新检查，不只观察测试器的passed字符串。</p>
+<p class="warning">这是native退休边界的接入，不是完整Ruby控制器。bind后只接收对齐64B ReadReq /WriteReq；普通CPU partial /RMW在未绑定路径保持原支持。绑定路径拒绝直接functional访问及checkpoint保存；恢复与协议完整状态尚无验收，不能用于一致性checkpoint实验。上层必须提供真实权限、稳定 /瞬态分类、全体freeze与ACK来源，并完成NoC逃逸信用、目录data shadow移除和完整RTL对应，方可称真正一致性MLC LLC。</p>
+<p>真正LLC尚待：移除协议常驻Entry.DataBlk真值、为MLC完成设置显式瞬态；data发送只来自真实接口结果或验证过的owner回包；MLC选victim后先与Ruby sharer /owner协同，不能把旧局部图像越过召回直接写DRAM。Consumer唤醒和官方Ruby能运行是准备，不是替代。</p>
+<p>官方 <code>ruby_random_test.py</code> 的两 / 八源参考固定 tick 为 1 ns，因此显式使用 <code>--sys-clock 1GHz --ruby-clock 1GHz</code>；<a href="tests/check_ruby_baseline.py">参考检查器</a>同时核验实际 clock=1 tick 与 simFreq=10⁹。若传 2 GHz，0.5 ns 在这个脚本中会被取整成 1 tick，不能标成真实 2 GHz。该参考仅验证官方 MESI 基础设施，不与新 2 GHz / 1 ps tick 接口测试进行延迟或性能对比；未改动官方脚本。</p>
+<p>两源默认50,000-cycle watchdog完成1,000checks。八源默认在147,791报警；<a href="results/ruby-targeted-alarm-progress.log">独立追踪</a>确认报警的proc0 /0x57e8请求在97,781接受、152,207完成，耗时54,426cycles；4,904个可关联完成中最大延迟74,633cycles。八源参考因此通过<a href="configs/ruby_reference_probe.py">显式参数wrapper</a>使用100,000cycles，仍以5,000,000ticks限制整次模拟，并完成1,000checks。<a href="results/ruby-targeted-original-alarm.log">原50k告警</a>作为预期诊断保留，不标成成功参考；没有改协议或跳过数据oracle。tester按完成检查数退出时仍有126个追踪到的在途请求，所以不声称排空、普遍无死锁或公平性已证明。</p>
+<h3>禁用预测器不是仅关闭计时端口</h3>
+<p>审查发现原先Pair-only / predictor=false仍会进入核心的零周期query、训练和采样调用。本轮已将<code>cfg.hybrid &amp;&amp; cfg.predictor</code>同时用于retire、自己的query、候选query、update、Delta反馈、censor、shared窗口和new-owner观察；物理编码、所有权、行历史与dirty交接不因此被跳过。<code>--ideal-predictor</code>仍表示明确的零周期策略消融；新增<code>configs/oracle.py --no-predictor</code>才是关闭预测机制。</p>
+<p><a href="tests/predictor_disabled_test.cc">新ASan/UBSan测试</a>对Pair-only和hybrid/predictor=false各500操作，共3,982项检查：真实data / victim符合独立最新值，同时预测器的计数、实际72-bit字、采样记录、退役时间戳、队列和相位整份序列化内容保持初始值。实际gem5另检查Pair-only及关闭预测的hybrid：统计为0，预测器CSV无事件，数据oracle和dirty WB仍须通过。禁用访问<strong>不等于移除了物理预测表面积</strong>，当前对象仍有其存储声明，不能直接声称节省18KiB。</p>
+<p>上述实际gem5禁用检查已通过：两配置各20,000操作，含6,664读 / 13,336写、10,691次dirty WB，prediction accesses / port events均为0。证据为 <a href="results/predictor-disabled-test.log">完整状态单元测试</a>、<a href="tests/check_disabled_predictor.py">实际禁用检查器</a>、<a href="results/disabled-predictor-pair.log">Pair-only结果</a>、<a href="results/disabled-predictor-hybrid.log">hybrid关闭预测结果</a>。原生ELF证据在 <a href="results/cpu-probe-native.log">native结果</a>；它仍不是gem5 CPU结果。</p>
+<h2>有限资源与真实事件时序</h2>
+<p>默认每 bank 八个 TBE，六个接收普通请求、两个保留；每 bank 四个脏退出缓冲信用。TBE 在响应被下游接受前不复用。不同 tile 可以并发进行查找、等待内存和排空，阵列端口按实际开始/完成事件串行化；metadata commit / sidecar drop 也共用一个提交资源。所有下层返回先吸收包上的传输延迟，再对齐控制器时钟沿。</p>
+<pre>request accepted → tag port → lookup / tile lock
+  read / partial miss → backing ReadReq → full old image ready
+  complete-overwrite miss → input full image (no backing ReadReq)
+  partial write → physical read → decode / merge
+  full image → timed own-region query (+ ≤4 H-candidate queries)
+  plan → tile / sidecar / probation reservation → exit credits
+  step issue → array or metadata resource → step completion
+  dirty victim → decoded image → backing WriteReq → ACK
+  final commit → payload response → accepted → unlock / free TBE</pre>
+<h3 id="staged-plan">原生阶段数据交接：有限codec / ECC / XOR资源</h3>
+<p>核心现在把ECC decode、普通decode、Delta decode、patch encode和ECC encode写成显式Step，并为物理读携带target / victim / frozen-base角色与原始codec。可选deferred路径在规划时不取得victim图像、不预先判定补丁fit；<code>sense</code>返回原始编码域和校验位，<code>resolveDelta</code>在pack结果之后替换实际目标，溢出时插入20-cycle H编程并推迟S与提交。未决Delta禁止functional run与metadata commit，避免将占位零字节编程成有效数据。</p>
+<p>新增<a href="tests/deferred_plan_test.cc">deferred_plan_test.cc</a>已通过ASan/UBSan下的<strong>38项检查</strong>，记录为<a href="results/deferred-plan-test.log">本次核心阶段检查</a>。覆盖sense保留错误位直到ECC、纠正snapshot不免费scrub阵列、24B fit / 累积25B overflow、拒绝错误阶段或重复resolve、冻结H不被改写、RAW回退顺序、真实脏victim两域读取及未决提交保护。还修正Delta读描述符：它不能同时被标为RAW pair，否则ECC阶段会错误地提前拼接两域。</p>
+<p>当前<a href="overlay/src/pact/mlc_cache.cc">原生适配器</a>已使用deferred接口：victim和冻结基底在实际感知完成时才取得原始编码域，ECC完成后解码；fit在XOR与pack完成后才确定。普通命中读、部分写合并、RMW入队与最终应答不再调用即时<code>manager.load</code>；该调用仅保留在要求排空的functional接口。前端只在encoder返回后使用实际packed结果，不再在policy里即时encode。写命令发射前和完成时均检查目标ECC已准备，校验字与payload一起编程，不在program完成时重新免费编码。</p>
+<table><tr><th>每bank资源 / CSV kind</th><th>latency</th><th>在途槽（包含返回等待）</th><th>输入 / 输出II</th></tr>
+<tr><td>BΔ encoder /0</td><td>2</td><td>2</td><td>1 /1</td></tr>
+<tr><td>ECC decoder /1</td><td>1；最多8×64-bit lanes</td><td>1</td><td>1 /1</td></tr>
+<tr><td>普通 /Delta展开 decoder /2</td><td>1 /2；Delta基底解码与patch展开并行</td><td>2</td><td>1 /1</td></tr>
+<tr><td>mask /prefix /pack /3</td><td>3</td><td>3</td><td>1 /1</td></tr>
+<tr><td>ECC encoder /4</td><td>1；最多8×64-bit lanes</td><td>1</td><td>1 /1</td></tr>
+<tr><td>读Delta /写patch共享XOR /5</td><td>1</td><td>1</td><td>1 /1；同一个仲裁队列</td></tr></table>
+<p>每个输入FIFO最多持有tbes_per_bank个索引；每个TBE最多进入一个数据单元。任务占用槽直到单一返回口接受，变长解码同拍完成也不能同拍返回两份结果。真实ready→issue及compute→return等待延长后续planTick。<code>system.mlc.pipeline.csv</code>现在记录五个边界：<strong>ready→issue→compute→eligible→done</strong>。compute只表示计算结束；需要TBE写回 / 读回的结果，要在真实存储交接完成后才eligible。返回口只仲裁eligible项，按原compute / issue次序选择，而不是等待尚未完成SRAM交接的结果。独立<a href="tests/check_pipeline_trace.py">检查器</a>核对FIFO、II、有限槽、返回仲裁、统计和每个Step；TBE检查另核验交接因果。checkpoint要求全部数据单元排空，恢复对照比较完整后续事件。</p>
+<p><a href="configs/pipeline_burst.py">冷读burst</a>通过实际下层8条同拍逆序回包制造争用，之后8次命中读与独立完整字节oracle比较。下层回包先IMAGE_WRITE / READ，encoder的READY再来自INPUT_READ；其结果必须ENCODED_WRITE完成才能返回，目标还要TARGET_WRITE / READ才进入ECC编码。每配置129项数据oracle检查，没有新的readback下层读取。该夹具不是DRAM带宽结论；非零输出等待包含真实SRAM交接，不只是结果返回口仲裁。</p>
+<p>完整证据入口：<a href="results/check-pipeline-burst-hybrid.log">Hybrid burst</a>、<a href="results/check-pipeline-burst-pair.log">Pair burst</a>、<a href="results/trace-concurrent.log">80,000操作并发轨迹</a>、<a href="results/trace-saturated.log">128,000操作饱和轨迹</a>、<a href="results/checkpoint-inflight-compare.log">在途checkpoint恢复</a>。本轮均重新通过：Hybrid单源20,000操作fit100 /overflow42、sharing1 /STRICT exit1；饱和中codec输入等待16、包含实际TBE交接的输出等待302,223、TBE排队等待17,636cycles，均是事务等待之和，不可直接加到程序总周期。TBE共1,420,196平面读 /1,207,113平面写，队列峰值4，同拍R/W平面边界54,534次；检查85,017次raw sense、42,624次响应读取和171,556次目标读回后编程。饱和同时最多8个bank阵列命令、每bank6个普通事务；旧版本统计不再作为当前值。</p>
+<p>有限端口与真实数据交接<strong>不等于完整RTL全bank逐周期等价</strong>。C++ Plan仍有宿主vector和计算过程的payload副本；调度队列是有界索引而非打包 /SECDED后的RTL控制RAM。后端数据交接已映射至四平面RAM，但宏面积、阶段寄存器保护、完整tag /allocation /egress资源仍需落实。单CPU记录仍是功能probe，不是论文LLC加速比；接入后端后的新tick必须重测。</p>
+<h3 id="native-tbe">原生TBE前后端：四平面编码存储、真实端口和保护字消费</h3>
+<p>新增<a href="core/tbe_ram.hh">core/tbe_ram.hh</a>与已有<a href="rtl/pact_tbe_ram.sv">pact_tbe_ram.sv</a>使用同一布局：每字512 data +64 check bits，4 planes ×8 slots ×72B =2,304B/bank，八bank为18KiB；slots仅支持1…64的2次幂。每平面独立1R/1W；所有读先取得旧编码字，再修改写地址。同址读写返回旧字，禁读与非法index保留旧输出但清valid；读出流水仍携带原始ECC，使用时校验，不暗中scrub原字。</p>
+<p><a href="tests/tbe_ram_test.cc">独立C++ oracle /bit-position ECC检查</a>在ASan/UBSan下通过696,294项，覆盖1/8/64槽、随机同址冲突、全部576个单错位及每beat全部C(72,2)双错组合。<a href="tests/rtl_tbe_ram.cc">RTL测试</a>新增实际C++ RAM：同一时钟输入下逐拍比较valid和所有原始数据 /ECC位，再与独立逻辑行oracle比较；8槽定向已通过10,632,305项检查。单错注入同时落在各自的实际存储或读出FF，不以解码结果互相生成期望值。这证明RAM模块，不证明两个完整bank的调度等价。</p>
+<table><tr><th>原生前端阶段 /tbe.csv kind</th><th>R mask /W mask</th><th>数据与必要条件</th></tr>
+<tr><td>INPUT_WRITE /0</td><td>0 /9（plane0、3）</td><td>完整最新X及控制；写接受后清掉宿主incoming图像，不能以后用它绕过读回</td></tr>
+<tr><td>INPUT_READ /1</td><td>9 /0</td><td>上一写完成后读真实X /control并校验；随后才允许encoder消费</td></tr>
+<tr><td>ENCODED_WRITE /2</td><td>0 /12（plane2、3）</td><td>实际packed结果和codec /length；Pair-only也存RAW target。写接受后清掉宿主packed bytes</td></tr>
+<tr><td>PLAN_READ /3</td><td>13 /0（plane0、2、3）</td><td>编码写完成、encoder返回后再读X /target /control；地址、semantic update、format和length来自保护控制字，随后才规划 /预约</td></tr></table>
+<table><tr><th>后端阶段 /tbe.csv kind</th><th>R mask /W mask</th><th>存储角色及实际消费</th></tr>
+<tr><td>SENSE_WRITE /4 → SENSE_READ /5</td><td>0 /10 → 10 /0</td><td>plane1存原始H32B /S32B；plane3保存原MLC检查位和物理valid。读回后才可发MLC ECC decode。</td></tr>
+<tr><td>IMAGE_WRITE /6 → IMAGE_READ /7</td><td>0 /10 → 10 /0</td><td>plane1存实际解码后的Target / Victim / Base；也用于真实下层完整图像。读回后才允许解码单元返回、RMW入队或partial-miss合并。</td></tr>
+<tr><td>RESPONSE_READ /8</td><td>9或10 /0</td><td>read-fill从plane0读原始完整X；read-hit从plane1读Target解码图像，均核对plane3。不能从残留Context副本免费应答。</td></tr>
+<tr><td>EXPAND_WRITE /9 → EXPAND_READ /10</td><td>0 /14 → 14 /0</td><td>plane1存解码基底，plane2存展开64B差分，plane3标记Delta；读回后才允许Delta XOR。</td></tr>
+<tr><td>PATCH_WRITE /11 → PATCH_READ /12</td><td>0 /12 → 13 /0</td><td>plane2存X XOR B；读回plane0最新X、plane2差分与plane3，之后pack才判断fit。没有补丁链。</td></tr>
+<tr><td>TARGET_WRITE /13 → TARGET_READ /14</td><td>0 /12 → 12 /0</td><td>plane2存即将编程的H /S目标字节；读回后才可ECC encode，随后原校验字与payload一起发真实MLC写。</td></tr></table>
+<p>每个访问从issue到done为1cycle，包含本RAM专用ECC，不借用MLC ECC单元；这是假定的存储模块延迟，不是综合时序结果。组访问一次预约全部所需平面；每bank有限等待描述符不超过tbes_per_bank，每TBE最多一个在途RAM访问。冲突组等待，不冲突的R/W可同拍发出；同方向同平面不得超过1次，且不越过该平面更老的等待访问。每个原始感知、逻辑图像、差分或目标的write→read本身至少2cycles；排队、结果返回和新应答读取另外计费，原Plan标称总周期不能直接当作端到端总周期。</p>
+<p><a href="tests/check_tbe_trace.py">独立端口检查器</a>按transaction + origin + serial关联全部15类访问，检查逐平面FIFO / 1R1W、保护存储依赖、角色与source地址、codec issue / return、RMW ready、dirty WB来源、响应读回及program前target / ECC依赖。它已加入所有实际命令轨迹检查；仅查看plane计数相同不足以证明这条传递链。</p>
+<p>control字0…20为前端字段；本轮byte14为semantic_update bit0与data_dirty bit1，byte20前端版本升为2。21…24为H原MLC checks，25…28为S checks，29为read opcode，30为codec，31为pair /delta，32为Target /Victim /Base，33为victim index，34为domain mask，35为B1…B5标记，36为独立image版本1，37…42为source PA48，43为source类别，44…63为0。类别MLC=0、Backing=1、Generated=2；B1原始感知、B2逻辑图像、B3展开Delta、B4写差分、B5目标。复用64B控制plane，不增长288B/TBE；完整FSM /owner /sharer并未都放入此字。</p>
+<p><strong>两层ECC不能混淆：</strong>把已经带有MLC错误的数据写入TBE时，SRAM自己的ECC只保护传输后的原始字节，不能把MLC错误“洗白”。B1同时保存原MLC校验位；取回后再由真正的MLC ECC单元纠正或拒绝。新<a href="tests/tbe_image_test.cc">2078项ASan / UBSan检查</a>验证该区别，以及黄金偏移、未用域归零、非法flags / role / source / padding、PA47合法 / PA48拒绝。</p>
+<p>完成计算后，encoder / decoder / XOR的槽保持到必要的TBE交接与单一返回口完成。因此pipelineOutputWaitCycles包含这些SRAM存取周期和排队，不仅是return仲裁。当前定向Hybrid burst为136平面读 /96平面写、TBE排队等待50cycles、codec输入等待14 /输出等待29；Pair-only同样136 /96，TBE等待64，codec输入0 /输出16。两者TBE队列峰值6、数据各129项oracle检查通过；同拍R/W平面边界分别30 /28次。旧前端的40 /32统计不再适用。</p>
+<p>接收下层旧图像也必须IMAGE_WRITE / READ，partial-miss随后显式付1cycle merge，RMW则进入有限ALU。dirty victim从保护图像交接给真实下层Packet后，清掉Context中的victim载荷；RMW旧值响应由原请求Packet保留。Packet / 出口缓冲仍属于责任交接的一侧，不能据TBE通过推导全链路故障保护或面积闭合。</p>
+<p>checkpoint仅在全部TBE访问、codec、RMW与数据事务排空后允许；本轮TBE端口版本升为3，旧v1 /v2快照明确拒绝。恢复清空已退休的临时RAM，新事务重新写入 /读取，续段比较tbe.csv /pipeline.csv。这不是未排空瞬态或断电恢复；RTL满队列重试见<a href="实现与验证.html#exit-credits">信用协议</a>，与原生gem5同步边界仍需对照。</p>
+<p>构建还新增<a href="scripts/fingerprints.py">原生源码 /二进制身份校验</a>：两个目标各生成manifest，含上游提交、原生源码SHA与真实binary SHA。回归启动前拒绝缺少manifest、陈旧源码、不同binary或tracked上游改动；整个suite结束时再次比对完整源码摘要，测试期间修改代码不再允许输出passed。<a href="tests/build_identity_test.py">9项隔离fixture</a>验证这些分支，不修改真实构建树。仅改HTML不影响native摘要；修改测试只需重跑，修改core /overlay则必须重建相应二进制。</p>
+<p>地址字段固定PA48，不能把更高地址截掉后当成另一个owner。新增<a href="configs/address_boundary.py">边界配置</a>与<a href="tests/check_address_boundary.py">检查器</a>：最高合法bit47运行64操作，独立data oracle、TBE与pipeline端口都通过；bit48必须在构造控制字时以明确geometry错误停止，不允许成功返回。此负面案例是预期退出，不是恢复协议或支持64-bit PA的声明。</p>
+<h3>全行覆盖与 byte-enable：不再以 size=64 代替完整性判断</h3>
+<p>原生gem5只在对齐64B且所有字节enabled时，认定请求提供完整最新X。gem5的Request允许<strong>空byte-enable向量，含义是未掩码、全部字节有效</strong>；这不等于长度为size且全部false的零字节写。首次CPU运行暴露了轨迹对空向量索引的问题，本轮同时修正timing / functional错误分类和轨迹展开。该全行覆盖miss直接进入编码 / 预测 / 安全分配，不发下层ReadReq；已有dirty victim或Delta基底读取仍收费。部分写hit先做真实R_S或R_H/P、ECC和解码，再合并；部分写miss取得下层完整旧图像。</p>
+<p>修复了原先size=64的masked WriteReq会错误覆盖禁写字节的问题。timing命中、下层fill返回和drain后的functional命中均调用gem5 Packet的writeDataToBlock，按请求相对offset与byte-enable保留未覆盖字节。全零enable在timing / functional接口返回WriteError，不发物理命令，不训练为语义更新，也不悄悄安装一条新行。</p>
+<table><tr><th>输入分类</th><th>当前gem5路径</th><th>严格条件</th></tr>
+<tr><td>64B全覆盖hit / miss</td><td>当前X → encode / policy → program / commit</td><td>地址对齐、size=64、所有字节enabled；不为merge读旧X，但Delta基底或victim保护读仍收费</td></tr>
+<tr><td>masked 64B或更小部分写hit</td><td>physical sense → ECC / decode → merge → write plan</td><td>size=64不代表全覆盖；已有tile锁覆盖旧图像获取至新版本提交</td></tr>
+<tr><td>部分写miss</td><td>真实下层ReadReq → 完整旧X → mask merge → install</td><td>禁写字节不从请求中的随机 / 污染payload获取</td></tr>
+<tr><td>zero-enable write</td><td>错误响应，无阵列或下层数据操作</td><td>不作为有效命中 / miss或更新训练；invalidWrites单独统计timing错误，functional错误另作定向校验</td></tr></table>
+<p>诊断CSV：<code>system.mlc.requests.csv</code>记录lookup分类、地址、size、实际line byte mask、empty enable和permission_rmw；<code>system.mlc.backing.csv</code>只记录mem.sendTimingReq被接受的真实下层请求。两者和commands.csv使用finite transaction slot + origin_tick区分TBE复用；字段只用于诊断，不影响分配决策。Packet所有权交接后不再解引用其指针或sender state。</p>
+<pre># 实际gem5全覆盖 / mask / eviction probe：
+gem5/build/PACT/gem5.opt -d results/write-probe-pair configs/write_probe.py
+python3 tests/check_write_probe.py results/write-probe-pair
+# hybrid及30.125ns非整数周期返回也加入完整回归</pre>
+<p>在未提交期间，已预约 tile 不可重复分配，待建立的 sidecar 和 H probation 也占用配额。共享探测每 bank 有独立预约，不能因多个 TBE 并发而突破试探限制。所有权发布发生在真实 commit 完成时刻，采样窗口也使用实际提交周期，而非忽略排队的估算时刻。</p>
+<h2 id="timing-rmw">Timing单包RMW：返回旧值，提交新值，失败CAS不写</h2>
+<p>gem5的<code>SwapReq</code>同时有isRead / isWrite属性。旧路径能写入新值，但finish再次读取新缓存图像并覆盖响应，错误返回新值；条件交换和AMO也被当成普通payload合并。本轮按版本固定的<a href="gem5/src/mem/abstract_mem.cc">官方AbstractMemory::access</a>语义实现独立路径，而不是重用师兄代码。</p>
+<pre>SwapReq → lookup / tile lock → actual R_S or R_H/P (hit)
+       → backing full-line ReadReq (miss, including 64B swap)
+       → ECC / decode → one-cycle compare / swap / AMO stage
+       → original Packet payload becomes old-value response
+       → successful operation: current TBE image → encode / policy / program / commit
+       → failed hit CAS: skip write plan / query / commit, respond with old value
+       → failed miss CAS: install unchanged old image as a CLEAN read fill
+       → old-value response accepted → unlock / release TBE</pre>
+<table><tr><th>接口语义</th><th>当前实现</th><th>边界</th></tr>
+<tr><td>普通SwapReq</td><td>交换目标区间，返回交换前字节；定向测试含1/2/4/8/16/64B</td><td>不得跨64B行；64B交换仍需旧值，不能走full-overwrite无读快路</td></tr>
+<tr><td>conditional swap</td><td>按request.extraData比较4B /8B；成功才修改图像与训练，失败仍返回旧值</td><td>与固定官方实现一致的宿主字节比较；当前在little-endian x86 Linux核验</td></tr>
+<tr><td>AtomicOpFunctor</td><td>ATOMIC_RETURN_OP与ATOMIC_NO_RETURN_OP均接受；在64B对齐临时工作区执行一次，再拷回请求范围</td><td>测试用byte-arithmetic add / XOR，与scalar memcpy oracle独立；显式32/64bit溢出、未对齐offset及真实调用次数</td></tr>
+<tr><td>READ_MODIFY_WRITE标志</td><td>普通读后写的权限检查提示，不建立跨包锁，不因此拒绝ReadReq</td><td>官方x86 Ldst与Ldstl区分；真实CPU不带锁incq另核验，不能将它宣传成锁指令测试</td></tr>
+<tr><td>LL/SC、LOCKED_RMW、masked SwapReq、缺失functor、非法CAS大小</td><td>timing返回错误，不发阵列 / 下层命令，也不应用AMO；非法RMW不训练为更新</td><td>LL/SC和跨包locked-RMW仍未实现；functional原子接口显式拒绝，不能静默返回“成功”</td></tr></table>
+<p>同行或同tile访问保持既有事务锁到caller接受响应；两个packet来源在同一控制器串行化，但不等于多核Ruby、私有L1一致性、CPU内存序或fence语义。<code>recvAtomic</code>是gem5的另一种快速访存模式，仍不支持；本节的“原子”仅指timing接口中的单包RMW。</p>
+<h3>阶段延迟与额外状态</h3>
+<p>S / H / RAW Pair / Delta的原readPlan标称11 /15 /14 /17cycles只包含原语与原输出尾巴，<strong>不再是当前端到端读周期</strong>。令T_protected_old为真实感知、TBE交接、MLC ECC / decode / XOR以及IMAGE_READ返回后，旧图像可用于ALU的时刻；则<code>compute_end=T_protected_old+Q_RMW+D</code>。失败hit CAS再付2-cycle旧值输出，成功项从compute_end进入带TBE端口的真实writePlan后再应答。先前12 /16 /15 /18和28 /44 /51等无后端例子不适用于当前源码。</p>
+<p>miss先等真实下层完整旧图像到达、对齐时钟，再完成IMAGE_WRITE / READ；令T_backing_protected为实际读回完成时刻，计算结束为<code>T_backing_protected+Q_RMW+D</code>，比较失败也可以安装clean旧图像并收费。<code>system.mlc.rmw.csv</code>记录compute-end，<code>system.mlc.rmw-port.csv</code>记录ready / issue / done、bank、TBE和origin。检查器逐操作关联应用时间，验证latency=II=D、同bank不重叠、跨bank并行及真实排队统计。</p>
+<p>原生Context的rmwApplied / Modified / Hit三个控制位仍独立；Wait现有8个状态（含Rmw / RmwQueued / RmwDone），理论可用3bits编码。新增ready/start两项Tick只用于模拟诊断和等待统计，仲裁靠FIFO而非宽时间戳排序；旧图像 / 新图像复用TBE，旧值响应复用Packet，不新增持久64B副本。FIFO只存索引，每bank一个active owner；队列实际数据声明未按硬件ECC字封装，不能据C++容器sizeof计算面积。RTL原子前端、ALU / mux及其保护仍未实现；3,411.875B/bank的现有RTL子系统统计不包含它。</p>
+<p>这1cycle是本原型swap /4B或8B整数CAS / add / XOR的显式设计假设，不是任意虚函数的综合延迟。gem5接口允许通用AtomicOpFunctor，但本轮只验证上述操作；其他复杂运算的功能调用不等于真实硬件1cycle。最终RTL必须定义可支持的opcode、位宽和逐类延迟，并把RMW前端逻辑 / 寄存器纳入总面积；原18项预算和SRAM位数不能充当包含它的最终面积报告。</p>
+<p>每bank一个非流水RMW ALU：<code>rmw_cycles</code>同时决定latency与II，默认1。命中在实际ECC /decoder /XOR返回后将旧图像保留到现有TBE，miss在完整下层图像就绪后排队；FIFO只保存TBE索引，不复制payload。取得计算单元才发issue，指定周期后发done并应用一次运算，同bank下一项最早在前项done沿开始，不同bank可并行。队列容量以tbes_per_bank为硬上限；请求原有TBE配额和锁仍有效。rmw-port.csv和rmwWaitCycles统计核对计算排队；新增codec /ECC资源另见<a href="实现与验证.html#staged-plan">阶段端口表</a>，不能将这些原生模块等同完整RTL bank。</p>
+<h3 id="rmw-fifo">同拍回包、FIFO顺序与空间口径</h3>
+<p>每bank的等待项由已占用的TBE承担；默认8项、其中6项供普通请求，所以普通流最多1项执行+5项等待。硬件若选bank-local索引，则8×3-bit FIFO+head3+tail3+count4+owner3+busy1=38数据位；按64+8保护字取整为9B/bank、8bank共72B，另需随D变化的倒计时字段。<strong>这是候选RTL组织，不是已经实现 / 综合的受保护队列</strong>；C++保存global ID与容器，不能把此算术值当其实际位布局，也不计成零面积。</p>
+<p><a href="configs/rmw_burst.py">新测试配置</a>在2bank中发8个冷RMW：bank0六条不同set行、bank1两条；由有界test-only响应端点在同拍逆序返回全部旧图像，再读回8条完整新行。计算只能用其TBE图像；后续read-hit不能向仍保留旧值的测试内存取数据。该端点不是DRAM模型，同拍512B只是资源压力输入，不能用它报告带宽或性能。</p>
+<p>初次严格对照发现同拍zero-delay事件使回包进入FIFO的顺序倒置；已将真正就绪的返回立即入队，只保留未来解码完成事件。检查器仍要求bank0按640 /512 /384 /256 /128 /0、bank1按192 /64服务，未放宽顺序断言。三组latency=II=1 /3 /7的聚焦测试均通过16个数据操作、129项独立检查；8次functor各调用一次，完整邻接字节不变，readback均从实际编码数组获得。</p>
+<table><tr><th>RMW latency / II</th><th>8项累计队列等待</th><th>峰值等待 /并行ALU</th><th>逐项FIFO /数据</th></tr>
+<tr><td>1 cycle</td><td>0 cycles</td><td>0 /2</td><td>通过</td></tr>
+<tr><td>3 cycles</td><td>32 cycles</td><td>4 /2</td><td>通过</td></tr>
+<tr><td>7 cycles</td><td>96 cycles</td><td>5 /2</td><td>通过</td></tr></table>
+<p>真实IMAGE_WRITE / READ使同bank的ALU-ready依次相隔1cycle，而不是八条都同时ready：burst_cycle+2+i就绪，issue为burst_cycle+2+iD。因此总ALU排队为<code>16(D−1)</code>，上述夹具峰值队列为<code>5−floor(5/D)</code>；RAM等待单独计费，不能把ALU等待变小称为程序变快。RMW完成事件用priority −5先释放ALU，随后同沿IMAGE_READ才能入队，避免D=1的零时长项被误计为排队。</p>
+<p><a href="tests/check_rmw_port.py">通用端口检查</a>核验实际issue / done、单位占用和统计；<a href="tests/check_rmw_burst.py">burst检查</a>另验证上述精确周期、FIFO顺序与原始旧值 /新值oracle。集中记录：<a href="results/check-rmw-burst-1.log">1周期</a>、<a href="results/check-rmw-burst-3.log">3周期</a>、<a href="results/check-rmw-burst-7.log">7周期</a>；各目录的system.mlc.rmw-port.csv含完整事件。RTL原子前端、多核协议和完整bank等价仍不在通过范围。</p>
+<p>drain / checkpoint现在检查RMW队列及active owner为空，并保存 /校验rmw_cycles。<a href="results/rmw-config-rejection.log">负面配置运行</a>确认零周期构造和恢复时变更延迟均按指定原因拒绝；检查器为<a href="tests/check_rmw_config.py">check_rmw_config.py</a>。不支持非排空RMW快照，不把此项称为RTL掉电恢复。</p>
+<h3>定向功能验证</h3>
+<p>新<a href="overlay/src/pact/PactAtomicTester.py">双端口测试器</a>构造589个操作：每次串行交换 / CAS / AMO后再读完整行，独立比较旧值和所有邻接字节；随机字段来自固定seed。随后两个源各发64次同地址fetch-add，返回值必须严格覆盖0…127，最终完整行应只有counter=128。响应周期性反压17cycles，复查相同旧值和opcode；AMO真实调用次数必须恰好等于有效AMO操作数。</p>
+<p>六配置均通过589个操作，包含347次SwapReq尝试、328次实际更新、16次CAS失败、8次明确拒绝、246次真实functor调用和118次caller应答反压。5次失败hit CAS只有一次物理读、无program / commit / query；失败miss的clean行被强制驱逐 / refetch，期间无dirty WB。跨bar四配置各6,667项检查，两种直连为6,162；每套额外核验344项真实ALU issue/done。证据：<a href="results/atomic-check-pair.log">Pair</a>、<a href="results/atomic-check-hybrid.log">Hybrid</a>、<a href="results/atomic-check-no-delta.log">关闭Delta</a>、<a href="results/atomic-check-fractional.log">30.125ns</a>、<a href="results/atomic-check-direct.log">直连</a>、<a href="results/atomic-check-direct-slow.log">3周期直连</a>。</p>
+<p><strong>必须区分背压所在位置：</strong>NoncoherentXBar::recvTimingResp会通过schedTimingResp接管Packet，之后的测试器拒收不能直接证明cache的responseBlocked路径。新增<code>--direct</code>让tester.port0直连cache.cpu_side，以同一个物理RequestPort复用两个逻辑流；仅下层使用back bus。request retry期间不再发同一物理端口的新请求，contextId区分逻辑流；直接错误响应可能同步到达，因此测试器在sendTimingReq前标记in-flight，成功交接后不再访问Packet。</p>
+<p>集中回归中的直连运行通过6,162项检查，<code>system.mlc.responseBlockedEvents=118</code>与caller反压次数完全一致；旧值 / opcode在17cycle反压后不变，246次AMO仍恰好各调用一次。跨bar四配置此计数为0，说明它们的caller反压由上层队列吸收。检查器同时读取config.ini验证真实直连关系，不能只凭命令行参数推断。两类测试互补；不把两个逻辑流称为两个真实CPU或Ruby共享者。</p>
+<pre>gem5/build/PACT/gem5.opt -d results/atomic-pair configs/atomic_probe.py --pair-only &gt; results/gem5-atomic-pair.log 2&gt;&amp;1
+python3 tests/check_atomic_probe.py results/atomic-pair results/gem5-atomic-pair.log
+python3 tests/check_trace.py results/atomic-pair
+# Hybrid / no-delta / fractional同样由scripts/test.py集中运行。
+# 若单独使用以上命令，应将gem5 stdout记录到所传log，不能读取旧日志。</pre>
+<pre># cache真正收到响应拒收的直连配置：
+gem5/build/PACT/gem5.opt -d results/atomic-direct configs/atomic_probe.py --direct &gt; results/gem5-atomic-direct.log 2&gt;&amp;1
+python3 tests/check_atomic_probe.py results/atomic-direct results/gem5-atomic-direct.log</pre>
+<h2>预测器不再是免费功能查询</h2>
+<p>每 bank 一次 SRAM 操作在途，latency=2 cycles、II=2；仲裁 sweep &gt; query &gt; training。每 64 cycles 强制扫描一项，忙时保留 sweep 请求。每 bank 只有一个等待查询、一个待训练标签、一个返回项，TBE 保留 token 并重试，返回被消费前不能覆盖它。普通读命中不查预测器；读 miss 安装与数据更新需要策略查询。自己的首次查询与初始两周期 tag/encode 重叠，额外 H 候选查询和竞争延长真实事件计划。</p>
+<p>应用更新在到达 bank 的时钟沿标记；物理 commit 建立观察窗口；DropSide 结束共享观察；Delta 成功 / 溢出只在实际提交后反馈。单槽满时负面事件优先替换正面事件，其余丢弃并统计；旧完整 region tag 不匹配或跨 epoch 的训练不得污染新记录。功能 oracle 保留独立即时模式，但正常 timing 配置默认启用精确端口；<code>configs/oracle.py --ideal-predictor</code> 仅作明确标注的消融。</p>
+<p>参考硬件预算：8×256×72-bit 预测 SRAM=18 KiB；端口流水另列 8×48 B=384 B FF 位等价。C++ 记录数组的 sizeof 明确为 32×9=288 B / bank，与 RTL 32×72-bit 声明一致，八 bank 共 2.25 KiB；这不等于整个 C++ 对象大小、SRAM 宏面积或网表面积。统计计数器与功能模式的时间跳跃检查属于模拟器辅助状态，不供周期模式策略使用。</p>
+<p>连续时钟扫描下，16-bit deadline 用差值最高位判断到期，窗口必须小于 2¹⁵。功能模式可能跳过很多时钟沿：超过 32,768 周期的歧义空闲区间保守 censor 样本，不利用回绕后的巧合值奖励稳定。旧新地址仍以完整 48-bit PA 的 line42 匹配，已有地址重启窗口保持原 slot，不悄悄改变后台扫描相位。</p>
+<p>为降低仿真中持续 ECC 检查的宿主开销，eccEncode 改为线性码的八组 byte lookup，逐字节贡献 XOR 后得到原来相同的 (72,64) 校验字。10,000 个独立 bit-position 参考编码与所有两位组合检验通过；这是软件加速，不给硬件多加一张查表 RAM，也没有缩短模拟的 ECC cycle 或声称器件加速。</p>
+<h2 id="native-checkpoint">原生 gem5 checkpoint：真实编码状态的保存与恢复</h2>
+<p>已实现并验证<strong>排空数据事务后的模拟器 checkpoint</strong>，不是断电恢复或 RTL 持久日志。保存前，测试器停止发起新请求，已经交给下层的请求与 retry 仍正常完成；cache 要等 TBE、tile / sidecar / probation / probe 预约、内存和响应队列全部释放。普通响应还被上游阻塞时，不能仅因阵列写完就声明 Drained。</p>
+<pre>m5.checkpoint → 停止新测试请求 → 继续处理已接收请求 / retry
+  → 真实下层响应、阵列完成、提交、最终响应被接受
+  → 无数据事务 / 预约 → 保存 m5.cpt + 内存 + 策略状态
+另一个 gem5 进程 instantiate(checkpoint)
+  → 校验版本 / 配置 / 所有权 → 恢复原始编码域和预测器事件
+  → functional 独立字节 oracle 核验 → stats.reset → timing 继续运行
+  → 与保存后直接继续的分支逐行比较四份 CSV 和全部 cache ROI 统计</pre>
+<table><tr><th>保存对象</th><th>内容与恢复约束</th></tr>
+<tr><td>物理域与所有权</td><td>每个 H/S 的32B编码数据、4B ECC、physical-valid；主 / side owner 的完整地址、dirty、Delta、codec、行写历史；五态、probation、H/S热度。保存原始错误位，不在保存时悄悄纠正或转成逻辑 shadow。</td></tr>
+<tr><td>策略状态</td><td>分配游标、扫描相位、probe deadline；预测器每bank 256个实际72-bit字，32个采样72-bit字，查询 / 训练 / sweep等待项、在途两周期操作、未消费返回、epoch及相关计数。</td></tr>
+<tr><td>模拟事件</td><td>下一次 predictor begin / end 事件是否已调度及其绝对tick。数据 drain 期间预测器继续运行，不用免费 flush 清空队列；恢复后也不人为重启扫描相位。</td></tr>
+<tr><td>测试器与内存</td><td>测试器操作进度、独立地址→最新64B期望图像、当前输入、mt19937完整状态、下次发起tick、checkpoint barrier。SimpleMemory和其余官方对象由gem5自身保存；恢复不重新seed或覆盖初始内存。</td></tr>
+<tr><td>状态格式</td><td>magic / kind / version、显式小端字段、尾部FNV-1a 64-bit完整性值、hex文本封装；不复制宿主对象 / 指针内存。检查长度、bool / enum / codec、几何 / 策略参数、时钟 / 资源配置和重复所有权；缺失本模块section拒绝恢复。FNV仅检测意外损坏，不是安全认证或任意多位错误保证。</td></tr></table>
+<p>核心单元测试通过1,224项检查：包含E/H/S/P/HS、RAW与冻结基底Delta，以及598个时钟周期的原对象 / 恢复对象状态逐字节相同。还用<strong>重新计算校验值后的非法mode</strong>验证语义检查，避免测试只触发外层checksum。物理单错恢复后仍由真实ECC读取纠正，物理双错不因保存 / 恢复而消失。小几何测试的3,788B文件大小是序列化格式大小，不是硬件metadata容量。</p>
+<h3>四组实际 gem5 保存 / 恢复证据</h3>
+<table><tr><th>场景</th><th>checkpoint / 结束tick</th><th>保存状态与独立核验</th><th>相同续段：commands / requests / backing / predictor</th></tr>
+<tr><td><a href="results/checkpoint-shared-compare.log">独立H/S共享</a></td><td>3,251,500 / 87,184,500</td><td>1个HS，5个dirty owner；核验5条已保存逻辑行</td><td>9,797 /1,994 /1,391 /84,650</td></tr>
+<tr><td><a href="results/checkpoint-delta-compare.log">冻结基底Delta</a></td><td>3,405,500 / 87,184,500</td><td>1条Delta，5个dirty owner；核验6条已保存逻辑行</td><td>9,768 /1,988 /1,390 /84,553</td></tr>
+<tr><td><a href="results/checkpoint-inflight-compare.log">八源在途排空</a></td><td>75,000 / 117,218,500</td><td>从10,000 tick请求checkpoint，实际等到75,000；核验8条行 /8个dirty owner</td><td>94,210 /15,992 /16,214 /140,100</td></tr>
+<tr><td><a href="results/checkpoint-fractional-compare.log">八源 + 30.125ns内存</a></td><td>75,000 / 116,943,000</td><td>同样真实等待130个500-tick周期；核验8条行 /8个dirty owner</td><td>94,220 /15,992 /16,217 /139,776</td></tr></table>
+<p>每组“保存后直接继续”和“新进程恢复继续”的终止tick、数据oracle、全部<code>system.mlc.*</code> ROI数值统计，以及commands / requests / backing / predictor / pipeline / tbe六份CSV续段均完全相同。八源在途两组额外分别比较238,360 /238,405行pipeline和461,256 /461,316行TBE事件。比较从保存时已经flush的行号开始，不能简单筛选tick≥checkpoint：保存之前同tick事件与保存后carry-in完成必须区分。<code>m5.stats.reset()</code>清统计与内部metrics，但不清策略、预测表或采样窗口。</p>
+<p>共享fixture在第6次完成处保存；Delta fixture显式创建H基底并在第12次完成处保存，默认关闭，不改变既有oracle负载。八源场景每源2,000操作，配置仍是自定义packet测试器、NoncoherentXBar、SimpleMemory，不是CPU / Ruby / DDR4或SPEC应用实验。</p>
+<pre># 从 pact-mlc 目录运行；baseline 保存后直接继续，restored 是另一进程：
+gem5/build/PACT/gem5.opt -d results/checkpoint-delta-baseline configs/checkpoint_probe.py --checkpoint results/checkpoint-delta --checkpoint-at 12
+gem5/build/PACT/gem5.opt -d results/checkpoint-delta-restored configs/checkpoint_probe.py --checkpoint results/checkpoint-delta --checkpoint-at 12 --restore
+python3 tests/check_checkpoint.py results/checkpoint-delta-baseline results/checkpoint-delta-restored results/checkpoint-delta --delta
+# --checkpoint-at 6 对应共享；--inflight --sources 8 对应在途排空。
+# baseline / restored 必须用同一组参数；非整数返回再加 --memory-latency 30.125ns。
+# 四组均已加入 scripts/test.py 的完整回归。</pre>
+<p>实现与结果位置：<a href="configs/checkpoint_probe.py">保存 / 恢复配置</a>、<a href="tests/check_checkpoint.py">独立结果比较</a>、<a href="results/state-test.log">核心状态测试</a>、<a href="results/checkpoint-delta/m5.cpt">实际Delta checkpoint</a>、<a href="results/checkpoint-delta/checkpoint-positions.json">保存时CSV位置</a>、<a href="results/checkpoint-delta-restored/stats.txt">恢复后统计</a>。尚不支持带未排空数据TBE的快照，也不证明Ruby owner / sharer状态保存或灾难后数据恢复。</p>
+<h2>RTL 目录布局与模块传递</h2>
+<p>主目录为 SETS×WAYS 个 72-bit 字；sidecar 为 SETS×EXTRA 个 72-bit 字，S-only 仍使用主目录。每字 64-bit 数据和 8-bit SECDED。以 1 MiB / 8 banks / SETS128 / WAYS16 / EXTRA4 为例，主目录 144 KiB、sidecar 36 KiB；这是声明的存储位数，未绑定 ASIC SRAM 宏，不是综合面积。BANK_BITS=3、BANK_ID=0…7，每个 bank 的 local-set 来自 PA[15:9]，tag32 来自 PA[47:16]。</p>
+<table><tr><th>记录</th><th>当前有效字段（TAG_BITS=32）</th><th>保护</th></tr>
+<tr><td>主记录</td><td>tag32、dirty1、mode3、delta1、诊断 cached eligibility1、codec4、writes2、probation1；剩余19 bits保留。完整bank共享决策不使用cached eligibility；mode=E表示无owner。</td><td>64+8 SECDED</td></tr>
+<tr><td>sidecar</td><td>tag32、dirty1、valid1、tile pointer4、codec4、writes2；剩余20 bits保留。</td><td>64+8 SECDED</td></tr></table>
+<p>单错在查找时纠正；双错返回 resp_error，清除可用响应信息，不发阵列命令。完整 tag 比较、sidecar 指针及重建的受害地址都有定向测试。保留字段当前未实现 Ruby 的 owner/sharer 协议状态。</p>
+<h3 id="row-history">行写历史：语义更新与物理安装必须分开</h3>
+<pre>original req_update + req_write
+ → parent protected metadata.semantic_update
+ → shared engine protected control.logical_update
+ → bank latched update → manager latched update
+ → SELECT reads corrected primary / side writes2
+ → physical operation → COMMIT stores saturated writes2
+sampler仍只接收原始ingress更新；replay / fill不再次训练</pre>
+<p>新owner的历史从0开始；只有既有owner的语义更新才加1，最大3。内部clean fill / 重编码即使需要W_H/W_S也不累加；dirty与update是两个独立属性，不能用dirty代替写历史。HS的两条owner分别存主 / side记录的计数；侧行转换为主owner时携带原侧行历史，不因标签位置变化丢失它。</p>
+<p>LIVE模式将旧owner的writes≥2用于语义更新的write-hot判断，与C++管理器一致；已存在的H-only仍保留H，不因为风险上升就直接改成S。这个keepHard规则不扩展到HS的H更新。LIVE_PREDICTION=0的诊断控制器仍按外部hot提示决策，以保持显式提示实验语义；它不是全bank自动策略等价验证。</p>
+<p>目录字段未扩容：writes2放入原72-bit记录的预留数据位。本轮Verilator实际展开确认：父TBE metadata默认145bits、小几何143bits；共享执行器control默认186、小几何181、参考SETS128 /WAYS16为191bits，均在原512-bit raw控制plane内。相对上一版本，retry_install增加1bit，worker retry /need增加3bits。展开证据为<a href="results/credit-width-default.json">默认</a>、<a href="results/credit-width-small.json">小几何</a>、<a href="results/credit-width-reference.json">参考</a>；parent调度17有效bits，退出信用 /调度10有效bits。此前bank update1、manager update1 /new_writes2及新retry控制属于明确排除的manager外围；字段可放进预留位不等于完整控制器零面积增量。</p>
+<p><a href="rtl/tb_history.sv">专用目录测试</a>通过46项检查，覆盖首次安装、真实更新、clean rewrite、饱和、Pair→S历史热度、H-only保留、独立side历史，以及真实72-bit目录中的单错纠正 / 双错无命令。多事务检查器另维护独立resident-history map：由原始请求属性计算计数、由真实victim交接退休owner，每次实际COMMIT后通过独立C++ ECC解码核对全部主 / side物理记录，防止fill错误增计或父RAM重放丢失update。</p>
+<p>本轮多事务配置重新核验目录历史：本地保留槽配置为1,959次COMMIT、131次既有owner语义累加、625次非语义fill；无保留消融为1,970 /105 /636。参考map不向DUT提供历史或数据，实际词值由RTL保护记录读取并用独立C++ ECC解码比较。<a href="results/history-directed.log">专用结果</a>、<a href="results/rtl-cache-multi-reserved.log">本地集成</a>、<a href="results/rtl-cache-multi-eight.log">8槽集成</a>、<a href="results/rtl-cache-multi-bank5.log">bank5集成</a>。内部retry不当成commit，也不增加行写历史。</p>
+<h3 id="cold-policy">冷启动分配与H试放：默认S，不将UNKNOWN当成稳定H</h3>
+<p>LIVE模式中，新压缩owner若预测低置信，默认安装为S-only；每set的合格新压缩、非共享分配使phase模4递增，仅phase=0且本set现有probation少于2时可试放H。稳定预测可选择H，不受试放配额限制；已存在的H-only保留规则独立成立。新probation位随主owner持久保存，稳定资格或转为HS时清除，驱逐重用不继承旧owner资格。Pair、已有owner更新与共享安装不推进这项新分配phase。</p>
+<p>每set新增一个实际72-bit保护控制字：cursor占TILE_BITS、phase2、其余数据位保留，再加ECC8。只解码当前事务的active set，不实例化SETS份并行控制字解码器；单错在使用前纠正并scrub，双错返回错误且不发阵列命令。目录中的probation利用原字预留位，字宽不增长。默认SETS4时控制字36B/bank；1MiB参考SETS128时1,152B/bank、8bank共9KiB，替代原未保护cursor存储，不应把它误称为全部新增9KiB。该字尚未包含规格中的完整busy / pressure / version字段。</p>
+<p><a href="tests/rtl_policy_compare.cc">独立策略对照</a>用相同的已给定预测输入，比较C++与RTL的owner、mode、codec、dirty、行历史、probation、sidecar、victim以及控制字cursor / phase；不向DUT提供目录真值。<a href="results/policy-compare.log">实际运行</a>通过1,214次事务、212,932项检查，覆盖62次试放、29次共享、set-control全部72个单错位和2,556个双错对。故障后由测试夹具修复字再开始下一案例，不能据此称目录双错可自动恢复。</p>
+<p>这证明了<strong>有界目录选择规则</strong>，不是完整bank同周期反馈等价。RTL共享执行器将安装串行化；原生gem5允许多个TBE预约probation与probe。两者还需对照同一输入边界、保留配额和提交时刻。上述新增存储与manager瞬态也不包含在3,411.875B/bank的事务 / 退出子系统统计内；SRAM宏、组合ECC、quota归约路径和时钟目标尚未综合验证。</p>
+<table><tr><th>接口</th><th>传递关系与生效条件</th></tr>
+<tr><td>req_codec / req_dirty</td><td>完整新 X 的 BΔ 格式与相对下层的脏状态。compressed 必须与六格式一致；旧 owner 的 dirty 不被 clean 更新意外清除。</td></tr>
+<tr><td>req_write / req_update</td><td>req_write 表示物理安装 / 更新；req_update 单独表示应用的语义更新。clean fill 或内部重新编码可 req_write=1、req_update=0，不误训练为应用写；dirty 不代替更新事件。</td></tr>
+<tr><td>cmd_codec / cmd_pair / cmd_delta</td><td>阵列命令携带解码信息。普通 Pair 读需保留 S/H；Delta 逻辑读需重建 X；差分更新的 H 基底读只解码 B，不误当作当前 X。</td></tr>
+<tr><td>victim_* / victim_ready</td><td>给排空单元完整地址、tile、codec、域、Pair/Delta、dirty；ready 表示最新数据和一致性责任已安全接管。</td></tr>
+<tr><td>delta_result_valid / fit / ready</td><td>H 基底读完成后才等待编码器结果；fit 决定 W_S 或 RAW W_H→W_S。等待期间不发布元数据、不提前编程。</td></tr>
+<tr><td>resp_codec / resp_soft / error</td><td>读者获得正确 owner 的格式与域。Delta 的 codec 指向冻结 H 基底；错误响应不可用于解码数据。</td></tr></table>
+<h3>RTL 自动反馈与实时共享准入</h3>
+<p>bank ingress 的 req_update 广播到 sampler；物理 commit 为新 owner 建立 resident sample、为 H→HS 建立 shared sample；victim_valid 提前 censor 即将退出的行，避免 drainer 堵塞期间误记为稳定；安全 S 交接之后把保留 H 的共享窗口改为驻留窗口。Delta 适配 / 溢出反馈只由实际 commit 产生，不在外部编码器提前给出 fit 时训练。</p>
+<p>采样记录为 line address42 + deadline16 + valid1 + shared1 + updated1 + reserved3 = 64 bits，再加 SECDED8。每周期扫描一项，完整地址并行匹配；更新在 deadline 后到达时先结算旧窗口，再记录新窗口，提前驱逐不当作稳定成功。相联表当前组合逻辑并行校验 32 个字，比较器与 ECC 门面积未综合，也没有证明 2 GHz 时序。</p>
+<p>采样器唯一等待槽携带 region36 / event3 / epoch4；正面被负面替换、溢出、过期及样本容量不足分别输出有限宽度诊断脉冲。predictor 与 sampler 共用 18-bit 周期计数，避免 epoch 不同步；已接受的训练在跨 epoch 完成时仍丢弃。train_* 端口保留为诊断注入，正常运行可全部置零。</p>
+<p>写热可压缩 miss 的 manager 进入 CAND_QUERY / CAND_RESULT，每次只查一个完整 H region，最多四个。writeRisk≤1、support≥2 且 hazardRisk≤1 可正常共享；hazard 尚不确定时只允许有界 probe，共享提交后冷却 WINDOW_CYCLES。当前 RTL 仍单事务，probe 自然只有一个在途；多 TBE 扩展必须单独预约 probe 信用。单独使用 pact_manager 的 LIVE_PREDICTION=0 是显式提示控制测试，不能当作自动 bank 的策略等价证据。</p>
+<h2>RTL 真实数据通路：不再由测试平台假装完成数组读写</h2>
+<p>pact_cache_data 将现有 control、predictor、sampler、codec 与 physical array 连接起来。接口接收对齐的 PA48、X512、byteMask64；mask / data 的 byte 编号均相对该 64 B 行，而非紧凑的部分请求 payload。读请求的数据输入无效；测试用随机值污染它，正常缓存命中仍必须从物理编码域重建。非对齐地址、错误 bank、零 mask 写返回错误且不编程。</p>
+<pre>full write → encoder(2) → own prediction / legal placement
+partial write → tag read → physical read / ECC / decode
+              → byte-mask merge(1) → encoder(2) → write plan
+read miss / partial-write miss → backing ReadReq / response
+dirty victim → timed R_S or R_H/P → ECC / decode → wb_valid
+             → wb_ready responsibility transfer → destructive H allowed
+delta update → actual H-base read → base decode → XOR/pack(4)
+             → fit: W_S patch; overflow: W_H raw → W_S raw
+physical done → directory commit → response held until accepted</pre>
+<p>read miss 的下层返回是完整旧行；部分写 miss 只覆盖 mask 选择的字节，不用随机输入初始化未写字节。全行覆盖可直接安装，不必读下层。读 fill 在物理提交后由当前 TBE 的已编码新图像解码并转发；这条 fill-forward 与普通命中读取明确分开，不是每行维护完整 shadow。后续 hit 的数据、dirty victim、Delta base 都必须来自实际 H/S 数组。</p>
+<p>H/S 存储为每域 256 data + 32 ECC bits，共 36 B；每 tile 72 B。H 编程完成时 S valid 被清除，S 编程不改变 H；Pair RAW 写 H 下半行再写 S 上半行。H-only / S-only 各存一条完整逻辑行的压缩表示；Pair DELTA 的 H 保持旧压缩 B，S 保存当前 X 相对 B 的固定 mask + XOR 字节，不形成差分链。</p>
+<p>dirty victim 在输出 wb_valid 之前执行真实感知、ECC 与解码；输出图像与独立最新值 oracle 比较，并在 wb_ready 堵塞时保持地址 / dirty / payload 不变。clean victim 为不带数据的责任交接，wb_data=0，不虚构免费读取。wb_ready 的含义仍是下层已接管最新数据责任，并非“有一个空槽”。本单事务接口只允许一个下层 read 在途；多 TBE 必须另加事务 ID 与有限信用。</p>
+<h3>周期、空间与错误边界</h3>
+<p>物理命令从接受沿到完成沿严格为 R_S4、R_H/P8、W_H20、W_S8 cycles；独立测试对每次实际开始 / done 检查，观察 registered done 的下一输入采样沿时显式计 +1。写前 ECC encode 等待1拍；普通压缩读后 ECC+decode2拍，RAW Pair ECC+join1拍，Delta ECC+并行 base/patch 解码+XOR4拍；patch XOR / pack 另4拍。外层编码2、merge1以及 ready/valid、controller lookup / commit / response 寄存器周期开销均还存在，不能把原规格空队列36拍直接当作本 RTL 整体延迟。</p>
+<p>默认64个 row 的物理编码数据为 64×2×288 bits=4,608 B，valid 位图另16 B。参考 1 MiB / 8-bank 几何下每 bank 2,048 rows、编码域147,456 B，合计1 MiB payload +128 KiB data ECC；两个 physical-valid 位每 tile 另4 KiB，匹配 MLC 基线同样计入。</p>
+<h3>受保护事务记录：数据、控制与故障关口</h3>
+<p>pact_cache_data的唯一事务真值是四个576-bit编码字：incoming、scratch、encoded、control，每字64B raw+8B SECDED，四平面288B。control保存完整PA48、byteMask64、逻辑update、codec / length、两套FSM、倒计时、读写域、纠错 / 错误及响应状态；默认64-row几何有效字段183bits，小几何178bits，参考几何188bits，均不超过64B配额。最新Verilator展开证据：<a href="results/obj_geometry_default/Vpact_cache_data___024root.h">默认</a>、<a href="results/obj_geometry_reference/Vpact_cache_data___024root.h">参考几何</a>。组合解码不是另一个持久数据副本；响应反压仍从受保护scratch读取。</p>
+<pre>req / backing data → ECC encode → incoming[576]
+physical read / decode → ECC encode → scratch[576]
+encoder / frozen-base patch → ECC encode → encoded[576]
+FSM + PA + mask + codec + completion → ECC encode → control[576]
+four corrected views → next-state / consumers
+  single error: use corrected bytes, scrub FF word on next edge
+  double error: sticky fatal_error → stop new work / commit / handoff / ACK</pre>
+<p>写命令另外使用一个288-bit受保护域暂存字（32B raw+4B ECC），而不是裸 write_data 寄存器。该字与物理 array 的288-bit write_word 分属交接两侧，共72B编码暂存，可归入原规格 ECC encode 流水预算；这不代表整个外围控制都已保护。MRAM 内部读结果暂存、阵列命令控制和 manager 其他瞬态仍需进一步逐级审计。</p>
+<p><code>tbe_corrected</code> 表示当前纠正事件；事务尚未生成响应时会累计至 resp_corrected。响应已经发布后不改变既有 corrected 标志，以保持 ready/valid 稳定，迟到纠正仍由独立 sideband报告。双错与普通物理读 error 明确不同：<code>fatal_error</code> 不发送一个伪装成“事务已结束”的普通响应，而是撤销正常端口有效性、保持事务责任并封锁 bank。系统必须按 fatal sideband 终止或进入外部恢复，不能继续将其当普通 ready/valid 通道使用。</p>
+<p>H 已完成、S 未完成时发生双错，不能安全假定旧 Pair 仍完整。已接受的阵列命令允许完成，但之后不得发 S、新 H、metadata commit、WB 交接或成功 ACK；即便测试调试器修好错误位，sticky fatal 也不自行恢复。当前无日志 / 冗余数据恢复协议，reset 只清模型状态，不被当作保住脏数据的恢复证明。</p>
+<p>八槽RAM四平面为4×8×576bits=2,304B/bank；另有288B编码读出流水及4个read-valid位。旧pact_cache_data仍是单槽FF执行器，新pact_cache_multi已经实际接入RAM。旧单事务故障测试与新多事务测试分别保留，不能混用证明范围；两者都尚未绑定ASIC SRAM / MTJ宏或证明2GHz时序。</p>
+<p>读单错返回纠正数据和 corrected 标志，不暗中免费重写 MRAM；数据双错或非法编码返回 error / 零 payload。部分写旧行双错时不进入 merge/program；dirty sibling 双错时不交接责任、不写 H、不发布新 ownership。当前模型假定编程成功，没有写失败 / 掉电恢复协议；这些读故障测试不是任意故障的恢复证明。</p>
+<p>编码 / 解码函数是明确的组合逻辑并配有周期等待和寄存器边界，尚未经 ASIC SRAM / MTJ 宏绑定、综合和2 GHz时序收敛。当前物理模型抽象 H→S 扰动为失效，而非器件级电阻 / 写脉冲仿真；不据代码宣称实际硅面积、功耗或航天可靠性。</p>
+<h2 id="multi-tbe">RTL 多事务：等待内存、应答隔离与有限退出缓冲</h2>
+<p>新顶层不是在原阻塞miss前加FIFO。缓存执行器启用DEFER_MISSES：读 / 部分写miss只返回“尚未安装”，不自行等内存；父TBE保存请求并发出带slot ID的ReadReq，执行器可处理其他地址。多个slot可以同时处于MEM_WAIT。回包携带3-bit slot ID，先读取该slot的受保护控制与原输入，再接受完整下层图像；不同slot可乱序返回。单bank仍只有一套物理数组和一套缓存操作FSM。</p>
+<pre>req_id16 + PA48 + X512 + mask64
+ → protected admission directory: same-line / same-ID exclusion
+ → RAM plane0 original input; plane3 original metadata
+ → shared cache engine
+    hit / full write: physical operation → completion
+    read / partial miss: detach → lookup pending dirty exits
+        newest pending version → plane1 old image (no backing read)
+        no pending version → MEM_SEND → MEM_WAIT(slot ID)
+ → reply(slot ID) → RAM fetch / owner recheck → plane1 old image
+ → PREPARE: byte-mask merge → plane2 complete installation X
+ → shared engine full install (fill is not a second application update)
+ → READY → protected 81B egress snapshot → caller ACK → FREE</pre>
+<p>父层RAM的plane2存合并后的完整安装X，不是BΔ编码字；真正的encoded target仍在共享执行器的保护记录中。plane1存取得的旧图像 / 最新读结果，用于合并或fill-forward；普通hit仍由物理数组读取，不从父TBE的输入污染值响应。首次miss事实保留到最终应答，不因后续install的命中状态被改写。</p>
+<p>地址 / ID / phase快速目录每slot一个72-bit FF字：line42 + requester ID16 + phase3 + corrected1 + credit_need2，再加ECC8。credit_need复用原预留2bits。它与TBE内完整PA / ID交叉核对，不保留裸地址真值旁路。TBE在下层回包、安装、CREDIT_WAIT、应答反压期间均不复用；同地址和重复req_id拒绝直到原caller ACK。三个slot指针、job/state及worker /output valid共17个有效bits，存在另一个64+8-bit调度字中。测试按实际非retry完成观察“已提交”版本，不把尚未执行的新写误当作旧victim。</p>
+<h3>端口与实际周期关口</h3>
+<table><tr><th>阶段</th><th>时钟 / 资源</th><th>明确限制</th></tr>
+<tr><td>IDLE选择 → FETCH → CONSUME → ISSUE_CACHE</td><td>选择、RAM一拍读、保护字校验 / owner复核、共享执行器握手；空队列最早收包后第4拍交给执行器</td><td>一周期只选一个RAM job；输入、回包、缓存完成、prepare都仲裁同一组四平面端口</td></tr>
+<tr><td>缓存完成 → FINISH_CACHE</td><td>先取原TBE，再接收执行器完成；重新编码并写回控制与scratch</td><td>执行器响应有背压，不能在尚未保存回TBE时释放该操作</td></tr>
+<tr><td>READY → egress snapshot</td><td>再次读TBE，校验并装入一个648-bit保护快照</td><td>快照满时其他READY条目留在TBE；当前快照不能被下一应答覆盖</td></tr>
+<tr><td>mem / WB / response valid等待ready</td><td>地址、ID、dirty、data及响应flags保持稳定；物理R_S/R_H/W_H/W_S仍为4/8/20/8拍</td><td>回包和外部等待不是虚构的固定延迟；SEND_MEMORY持有该job直至请求被接受</td></tr></table>
+<p>应用更新只在父层真正接收合法语义写的时钟沿广播一次。缓存执行器的外部更新模式不在重放 / fill / install阶段重复训练。缓存的内部完成与外部caller ACK不是同一事件：共享执行器在父TBE接管完成后可服务下一地址，地址锁仍由父目录保持；此时已提交的cache行若被替换，必须完成真实victim交接。原生gem5当前更保守地把tile锁保持到caller接收响应，二者不是完整周期等价。</p>
+<h3 id="exit-buffer">四项退出缓冲：外部WB阻塞不再立刻阻塞执行器</h3>
+<p>物理victim先经真实R_H/P或R_S、ECC与解码，得到完整最新64B图像。执行器的<code>worker_wb_valid &amp;&amp; worker_wb_ready</code>表示退出队列已在本时钟沿接管地址、脏状态与完整数据责任；之后才允许破坏性H写和原映射的后续撤销。外部<code>wb_valid / wb_ready</code>是第二个交接边界，不再与第一边界绑死。不能把“队列有空位”理解为丢弃dirty victim，队列必须实际保存图像。</p>
+<pre>physical victim → sense / ECC / decode → protected executor scratch
+ → exit input handshake → encode + register complete newest image
+ → cache executor continues H/S operation → commit → next transaction
+exit FIFO → held stable WB packet → downstream responsibility accepted → pop
+
+read / partial miss → fetched original TBE → newest matching dirty exit
+ → protected plane1 → merge / install → response (original miss flag retained)
+no matching exit → actual backing request / response
+full exit queue → deny complete credit grant BEFORE victim reads / mutation
+ → internal retry → protected original TBE enters CREDIT_WAIT → release worker
+ → other eligible hits / updates execute while external WB remains blocked
+ → enough credits → refetch protected TBE → CURRENT lookup / policy / reserve</pre>
+<table><tr><th>默认每bank结构</th><th>字段 / 物理位</th><th>周期与接口约束</th></tr>
+<tr><td>4个最新图像记录</td><td>每项512 data +64 SECDED =576bits</td><td>接收边沿写寄存记录；外发最早下一个周期有效，没有空队列组合直通；clean交接存零载荷</td></tr>
+<tr><td>4个地址 / 控制记录</td><td>每项line42 + dirty1 + reserved21，再加ECC8 =72bits</td><td>外发严格FIFO；4项并行完整地址比较，按head→tail遍历，最后匹配者是最新dirty版本</td></tr>
+<tr><td>调度 / 信用字</td><td>head2 + tail2 + occupied3 + credits3 + padding54，再加ECC8 =72bits</td><td>检查head / tail、occupied+credits≤4及(head+occupied) mod4=tail；同沿pop增加可预约信用，外发仍是旧head</td></tr>
+<tr><td>sticky fatal</td><td>1bit</td><td>数据 / metadata / 调度双错或非法调度立即关闭交接与查找，并于下沿保持封锁；修原位不自动恢复</td></tr></table>
+<p>最新值查找也覆盖同沿新接收的dirty victim，防止选中旧版本；普通cache hit仍走物理H/S读取，不将退出队列变成每行shadow。miss只在CONSUME阶段查询退出记录，命中时将图像存入原TBE再进入PREPARE / INSTALL，不伪造mem_resp或发多余ReadReq。外部已经接管的WB不再属于本队列；下游必须履行责任协议，保证后续同地址读可得到已接管的新值。<code>wb_ready</code>不是器件写完成ACK，不能据此声称与原生gem5的ACK等待周期一致。</p>
+<p>队列接口逻辑可每拍接收 / 外发一项，实际输入仍受victim感知和执行器限制。查找包括组合ECC解码、四项比较及最新者选择，结果在父CONSUME的写回边沿捕获；没有凭空增加一次MRAM原语，也<strong>没有证明这些组合逻辑可达2GHz</strong>。当前寄存器声明不是已绑定SRAM宏，门面积、查找能量与时序收敛需另测。</p>
+<p>新的定向与191阶段完整集中回归均已通过：原两套fixture增至20请求；外部WB持续不接受时先有4次缓存操作提交，退出项全满后，第五项在破坏前进入CREDIT_WAIT并保持80周期。此时另一个地址完成<strong>命中读、masked hit写及真实读回，共3个操作</strong>，没有释放任何外部WB。释放信用后原请求最终返回正确图像。两次miss从退出队列取得最新版本、未发下层读；同地址旧 /新两条dirty记录仍返回新版本。诊断训练只用于构造共享状态，不作为自动学习收益证据。</p>
+<p>独立退出单元的4项 / 1项配置分别运行12,071 / 12,067周期；7,318 / 5,978次接收与相同次数排空。每个存储单错位置均测试：4项2,664次、1项720次；两配置各25,560种同码字双错，覆盖8个data beat、metadata及调度的全部C(72,2)组合。另各5个sticky / 语义错误场景包含修原位仍封锁与有效ECC但非法head / count。组合检测的穷举不替代逐场景的时钟后封锁测试。</p>
+<p>集成故障范围增加实际退出队列720个单错位置；三配置各共1,516次单错、13个致命场景 / 20轮封锁检查。跨事务测试让另一tile的W_H已经被接受，再破坏旧退出图像：已发H允许完成，但S、正常交接 / ACK、physical finalize与新目录owner均不得发布。这是fail-closed证据，不是恢复最新脏数据或继续运行的协议。</p>
+<p>代码与结果：<a href="results/exit-buffer-four.log">4项独立结果</a>、<a href="results/exit-buffer-single.log">1项边界结果</a>、<a href="tests/rtl_cache_multi.cc">多事务独立版本oracle / 并发测试</a>、<a href="tests/rtl_multi_fault.hh">真实集成故障注入</a>。完整运行命令仍为<code>python3 scripts/test.py --loads 10000</code>；新增退出单元lint / 展开 / 两配置构建与测试均包含在脚本中。</p>
+<h3 id="exit-credits">提前预约全部退出信用与无副作用重试</h3>
+<p>多事务顶层开启RESERVATIONS / EXTERNAL_CREDITS。manager在SELECT完成后进入新增CREDIT_CHECK；读取victim、发布映射或编程H之前，按drain_main + drain_side请求0 /1 /2项。当前clean victim也占FIFO责任项，不能仅按dirty数计费。reserve_valid / reserve_need / reserve_ready是一拍交接；预约成功时，退出单元把全部剩余信用写入同一个实际72-bit SECDED调度字。只有一个共享执行器可以拥有预约，其他生产者不能重复领取它；每次实际victim交接把reserved减1，并把occupied加1。</p>
+<p>available = slots − occupied − reserved + accepted_pop。同拍外发被接管后可用于新预约，但必须一次满足完整need；available=1时不能部分批准两owner替换。worker完成交接给parent时release剩余未使用信用，错误应答也释放未消费部分；fatal则所有接口封锁，不交还责任。原单事务 / 退出模块默认不启用这条协议，保持其直接ready / valid接口；多事务顶层需要EXIT_SLOTS≥2，避免两owner需求永远无法满足。</p>
+<p>预约不足时manager发<strong>内部retry而非caller成功应答</strong>。parent保留原slot、请求ID、完整输入或安装图像，把descriptor原预留2bits改作credit_need，并用现有3-bit phase的第8种状态CREDIT_WAIT；是否属于已取回的INSTALL路径保存在原plane3新增的retry_install位。等待期间仍拒绝相同地址 / ID，slot不会复用；shared worker释放，调度器可选择其他请求。信用达到旧need只是允许重查，不是沿用旧候选：重新读取当前目录、压缩 / 预测与完整需求，再实际预约，避免陈旧tile / owner描述符。</p>
+<p>为保证重试无副作用，多事务模式的replacement cursor和冷启动phase更新移到真实COMMIT；拒绝时不读取victim、不发布目录、不发program，也不执行physical finalize。定向测试曾发现retry误用普通write completion清掉旧物理valid，使后续hit出错，现已修复并检查完整hard_valid / soft_valid与控制字未改变。这里不是任意MRAM操作半途中抢占；它是在安全的preflight边界脱离、按当前状态重做计划。</p>
+<table><tr><th>交接边界</th><th>实际RTL周期 / 责任</th><th>拒绝或竞争行为</th></tr>
+<tr><td>SELECT→CREDIT_CHECK</td><td>计划寄存后，新增1cycle信用请求；零 /一 /两项同一接口</td><td>没有先破坏旧域再等待空间</td></tr>
+<tr><td>grant→DRAIN_MAIN / DRAIN_SIDE</td><td>信用字在接受沿编码保存；受害读取、ECC /decode和交接随后才开始</td><td>已经批准的victim不能再因队列空间阻塞；外部WB慢仍由有限FIFO承接</td></tr>
+<tr><td>deny→manager response→worker response</td><td>两层真实握手 /寄存边界；retry属于受保护worker control</td><td>caller没有ACK，原TBE仍活跃</td></tr>
+<tr><td>parent取回 /发布CREDIT_WAIT</td><td>真实FETCH /CONSUME /FINISH阶段和RAM读写，不能零周期保存Context</td><td>等待无新查询 /编码循环；credit足够才重新选择</td></tr>
+<tr><td>release→下一请求</td><td>worker response被parent接受沿清剩余预约；FIFO占用责任不因此释放</td><td>外部WB必须独立接受，旧dirty图像不能丢弃</td></tr></table>
+<p><a href="tests/rtl_exit_reservations.cc">独立预约deque / credit模型</a>对4项 /2项运行12,017 /12,012cycles，分别100,424 /97,287项检查；结果为<a href="results/exit-reservations-four.log">四项</a> /<a href="results/exit-reservations-two.log">两项</a>。包含完整预约、部分消费后释放、同沿pop+grant、无预约put被阻止。各实际控制字72个单错及全部2,556个双错对通过，另验证有效ECC但occupied+reserved超容量时封锁。集成满队列夹具又注入全部72个live CREDIT_WAIT descriptor单错与实际RAM retry_install位单错，恢复后保留地址责任、返回正确数据且不多读旧内存。</p>
+<p>另一个17请求HS夹具制造“只有1空项、需要2个victim”：完整拒绝期间两条原H /S都可命中；只释放一个外部WB后取得2项预约，两份旧最新图像都交接到真实退出队列，新写完成；随后原H /S从真实下层再取回并与独立最新值比较。证据见<a href="results/credit-multi-directed-current.log">当前定向bank记录</a>；完整回归包括6普通槽、8槽消融、非零bank5三配置。重复encode / query的重试开销计在真实RTL时钟中，不把该策略说成零成本或理想八TBE流水。</p>
+<p>空间变化：信用counter复用退出调度字3个原padding bits；credit_need复用每slot descriptor 2个原预留位；CREDIT_WAIT仍用3-bit phase；retry_install与worker retry /need字段各占1与3个既有控制plane的padding bits。因此以下存储字宽不增长。manager另加resp_retry1、resp_retry_need2和advance_cursor1，共4个瞬态控制位，位于此前明确排除的manager外围；预约比较与门逻辑也需综合，不宣称全bank面积零增长。escape保留、Ruby /NoC排空路径与完整同步仍未完成。</p>
+<h3>事务存储子系统逐项容量：不隐藏嵌套工作副本</h3>
+<table><tr><th>当前声明结构（每bank）</th><th>bits</th><th>bytes位等价</th></tr>
+<tr><td>四平面RAM：8×4×576</td><td>18,432</td><td>2,304</td></tr>
+<tr><td>编码RAM读出流水 + 4个valid位</td><td>2,308</td><td>288.5</td></tr>
+<tr><td>八项受保护地址 / ID / phase目录</td><td>576</td><td>72</td></tr>
+<tr><td>受保护调度字</td><td>72</td><td>9</td></tr>
+<tr><td>单项应答快照：576 data + 72 metadata</td><td>648</td><td>81</td></tr>
+<tr><td>父层sticky fatal位</td><td>1</td><td>0.125</td></tr>
+<tr><td>共享执行器四平面工作记录</td><td>2,304</td><td>288</td></tr>
+<tr><td>共享执行器write-stage保护字</td><td>288</td><td>36</td></tr>
+<tr><td>执行器sticky fatal位</td><td>1</td><td>0.125</td></tr>
+<tr><td>4项退出图像 + metadata：4×(576+72)</td><td>2,592</td><td>324</td></tr>
+<tr><td>退出队列调度字 + sticky fatal</td><td>73</td><td>9.125</td></tr>
+<tr><td><strong>上述事务与退出子系统合计</strong></td><td><strong>27,295</strong></td><td><strong>3,411.875</strong></td></tr></table>
+<p>退出队列共333.125B/bank，即81B/项×4 +9B调度 +0.125B封锁位。整个上述子系统RAM bit容量2,304B、FF位等价1,107.875B/bank；八bank合计27,295B=26.6552734375KiB。未把字节数等同面积：以上不包含物理数组、valid位图、目录、预测器 / sampler、array自身sense / write暂存、manager其他瞬态、ECC / codec组合门和宏外围。旧规格的18KiB TBE项与848B/bank消费流水不能直接替代这份当前结构预算，也不能把26.66KiB全部称为相对基线新增；完整同面积基线需要按实际结构重新配对。</p>
+<h3>已测能力与未闭合部分</h3>
+<p>默认TBES=8 / RESERVED=2只接收最多6个普通请求；本次没有新增escape请求端口，保留两槽尚未用于Ruby排空流。RESERVED=0消融能接收并实际等待8个内存miss。六 / 八在途下，乱序reply、partial miss、共享S读写、STRICT脏退出、冻结基底及溢出、错误应答和高PA bit47均验证。应答阻塞时另一写已经在真实执行器完成，而第一应答仍保持字节与flags不变。</p>
+<p class="note">共享执行器仍是单缓存操作FSM；满退出队列现在可在preflight边界用CREDIT_WAIT脱离，并服务不需要退出的其他操作。它不在任意编程阶段抢占，也不是理想八TBE微流水；escape保留、候选 /采样同步、Ruby一致性及全bank等价仍待落实。新增机制的完整回归状态以顶部和test-summary为准。</p>
+<h2>验证结果与结果位置</h2>
+<h3>已运行的验证结果</h3>
+<table><tr><th>层级</th><th>实际证据</th><th>覆盖范围</th></tr>
+<tr><td>C++ / ASan / UBSan</td><td>60,000 次随机操作；407,559 项检查</td><td>独立数据 oracle、脏受害图像、冻结基底、预约 / 配额；10,000 个独立 ECC 编码、100 个码字各自全部 C(72,2)=2,556 两位错误组合</td></tr>
+<tr><td>核心状态协议 / ASan / UBSan</td><td>1,224项检查；598周期恢复对照</td><td>五态 / dirty / RAW / Delta / HS；实际ECC故障保持、配置 / 结构损坏拒绝、失败恢复不改变原对象、预测器队列 / sweep / sample状态连续</td></tr>
+<tr><td>周期预测器 / ASan / UBSan</td><td>14 场景；11,966 项检查</td><td>精确两周期、有限队列、bank 并行、反馈 / epoch 边界；采样72个单错位置、双错丢样、高位完整地址、16-bit deadline 和 4-bit epoch 回绕、功能长空闲 censor</td></tr>
+<tr><td>禁用预测策略 / ASan / UBSan</td><td>2配置，1,000操作，3,982检查</td><td>完整预测器 / sample序列化内容始终不变；data与dirty victim正确，不仅检查计时CSV为空</td></tr>
+<tr><td>独立 Python / C++ 编码对照</td><td>5,001 个输入逐字节相同</td><td>不是只检查 encoder/decoder 自己往返；包含六格式和带符号差值边界</td></tr>
+<tr><td>Icarus RTL</td><td>目录12；紧凑目录14；预测器16；采样器12；原顶层4；自动顶层两套各23；实时准入33项检查</td><td>自动顶层分别用加速64与真实默认2,048-cycle窗口，不注入标签；目录 / 样本 ECC、训练冲突 / 过期、共享退出、普通读旁路、clean fill、迟到差分、四候选和 probe 冷却</td></tr>
+<tr><td>采样模块三方对照</td><td>100,000 cycles；300,000 项行为检查 + 3,200,000 个实际编码字对照</td><td>独立地址模型 / C++ SampleStore / RTL；33,998 个事件，4,469 次交接、1,426 次训练丢弃、5,736 次容量丢弃；完整地址、deadline 回绕、所有32个字数据与ECC一致</td></tr>
+<tr><td>Verilator / C++ 管理器对照</td><td>10,000 次事务；50,000 个对照检查</td><td>随机背压下的目录、codec / 域、编程序列、受害地址和请求恰好接收一次；不声称整个 bank 周期逐拍相同</td></tr>
+<tr><td>LIVE冷启动策略 / 控制字</td><td>1,214事务；212,932检查；39,378cycles</td><td>相同预测输入下C++ / RTL目录与cursor / phase相同；62次H试放、29次共享；控制字72个单错位和全部2,556双错对；不是全bank逐拍等价</td></tr>
+<tr><td>RTL / C++ 数据 codec</td><td>6,000 行；38,695 项检查</td><td>六格式选择与逐字节布局、signed delta、unsigned溢出 / 下溢、冻结补丁24/25边界、非规范补丁、72个单错位置与全部2,556两位组合</td></tr>
+<tr><td>RTL 真实数据 bank</td><td>本地bank与bank5各5,042请求；各400,511检查、348,331时钟周期</td><td>独立最新值 / backing maps；被污染的 hit 输入、部分写 miss、dirty WB / refetch、共享双向退出、Delta溢出、数据单错 / 双错、高PA标签、ready/valid背压</td></tr>
+<tr><td>四平面 TBE RAM三方对照</td><td>8槽：10,632,305检查；1槽：9,035,832检查</td><td>实际C++ RAM /RTL逐拍比较原始数据与ECC，再对独立oracle；四端口并行、同址读旧字、禁读保留、非法index与故障</td></tr>
+<tr><td>TBE后端图像 / 原MLC检查位</td><td>2,078项ASan / UBSan检查</td><td>五类格式、原始错误位不会被SRAM ECC掩盖、角色与来源、黄金偏移、PA48及规范padding；不等于完整native故障注入</td></tr>
+<tr><td>TBE RAM / 响应流水故障</td><td>8槽20,736次单错；1槽4,608次单错；两配置各81,796次双错</td><td>全部存储记录的单错位置，返回流水单错；每平面各8个beat的全部C(72,2)双错，错误载荷归零；不同beat的两单错可分别纠正</td></tr>
+<tr><td>集成事务保护故障</td><td>两套bank各14,634检查、2,607次单错、25个fatal场景</td><td>真实consumer前、部分写合并、响应反压、H编程前 / 在途 / 完成后、脏WB、下层读信用；fatal后无新命令 / 提交 / 责任交接 / ACK，修复原错误位也不自行解封</td></tr>
+<tr><td>RTL 退出单元 / 4项与1项</td><td>行为82,613 / 78,553检查；故障75,360 / 57,717检查</td><td>最新版本查找、接收沿旁路、FIFO稳定、满队列同时pop / push；所有存储单错2,664 / 720次；两配置各25,560个双错对和5个封锁 / 语义错误场景</td></tr>
+<tr><td>RTL 目录行历史</td><td>46项定向检查</td><td>semantic update / clean rewrite、history0 / 饱和3、独立side与ECC；先检查目录规则，再在真实多事务链路验证原请求属性</td></tr>
+<tr><td>RTL 多事务 / 2槽保留</td><td>2,024请求；799,843检查；147,744cycles</td><td>peak live=6、memory=6；5次乱序回包；1,259次dirty WB、919次backing read；1,959次真实目录历史核对；共享 /STRICT /差分 /partial /高PA</td></tr>
+<tr><td>RTL 多事务 / 无保留消融</td><td>2,026请求；806,286检查；148,443cycles</td><td>peak live=8、memory=8；7次乱序回包；1,272次dirty WB、940次backing read；1,970次目录历史核对；物理原语周期逐次检查</td></tr>
+<tr><td>RTL 多事务 / bank5</td><td>2,024请求；799,843检查；147,744cycles</td><td>BANK_BITS3 /BANK_ID5；真实信用、目录历史、非零bank位、bit47与响应ID通过独立检查</td></tr>
+<tr><td>RTL 多事务保护</td><td>三配置各31,428检查、1,516次单错、13个致命故障场景 /20轮封锁检查</td><td>真实RAM、索引 /调度、应答快照 /退出；另一事务H在途的双错仍封锁，新tile目录owner不发布；新live CREDIT_WAIT单错在另一个夹具验证</td></tr>
+<tr><td>RTL 外部WB阻塞 / 最新版本</td><td>三配置各20请求、11,228检查</td><td>外部WB不接受时先4次提交；4项全满后原请求CREDIT_WAIT 80cycles，同时3个其他实际读写完成；2次miss前递、最新版本与重试字段纠错，无旧内存读</td></tr>
+<tr><td>RTL 两owner整体预约</td><td>三配置各17请求、7,722检查</td><td>1空项时整体拒绝两个victim，两旧owner继续hit；单次外部pop后取得2信用，完整交接两份最新图像并最终refetch核验</td></tr>
+<tr><td>退出信用独立oracle /故障</td><td>4项 /2项：100,424 /97,287行为检查，各3,242故障检查</td><td>occupied /reserved独立模型；完整grant /消费 /释放 /同沿pop，72单错和2,556双错对；语义超容量与sticky封锁</td></tr>
+<tr><td>gem5 overwrite / mask定向probe</td><td>Pair / Hybrid / 30.125ns三配置，各46次timing请求</td><td>22个全覆盖miss均无下层读；3个部分写miss各1次下层读；2个部分写hit先物理感知；2个zero-enable写错误响应；另核验4次空enable timing与2次空enable functional请求，独立最新字节oracle仍通过</td></tr>
+<tr><td>gem5 timing RMW</td><td>六配置各589操作；跨bar各6,667检查，两种直连6,162</td><td>另逐项核验344个ALU工作；1/3周期直连，交换旧值 / 新值、失败CAS不写、非法请求无命令；直连真实拒收118次</td></tr>
+<tr><td>同拍RMW回包 / FIFO</td><td>1 /3 /7周期三配置，各16操作、129数据检查</td><td>8个回包同沿逆序；真实TBE交接后每拍一项ready；每个functor一次，同bank严格FIFO、跨bank两ALU并行；峰值等待0 /4 /5项，总ALU等待0 /32 /96周期；随后全行hit读取真实数组</td></tr>
+<tr><td>实际CPU非锁incq</td><td>四配置各360,706指令、1次permission_rmw读</td><td>独立完整8KiB模型摘要07348cfa6e3e3d5d，目标byte24额外加1且其他字节符合模型；不是LOCK、LL/SC或Ruby一致性测试</td></tr>
+<tr><td>gem5 checkpoint / 新进程恢复</td><td>四组各baseline + restore + compare，共12阶段</td><td>共享H/S、冻结基底Delta、八源在途、30.125ns内存；保存数据核验、六份真实CSV续段和全部cache ROI统计相同；数据事务先排空</td></tr>
+<tr><td>官方 MemTest</td><td>hybrid / Pair-only / 无差分分别完成 10,000 次 load</td><td>官方独立期望值检查器；读写混合、部分写、驱逐</td></tr>
+<tr><td>gem5 单源 oracle</td><td>三种配置各完成 20,000 次操作</td><td>先定向训练与触发关键分支，再随机完整/部分写；hybrid 实际共享 1 次、STRICT 退出 1 次、差分成功 100 次、溢出 42 次</td></tr>
+<tr><td>gem5 八源 oracle</td><td>共 80,000 次操作；8 个 bank 活跃，同 bank 最多 6 个事务</td><td>独立地址期望值；阵列 / 提交资源无重叠</td></tr>
+<tr><td>全部集中到单 bank</td><td>80,000 次操作；6 个普通槽满</td><td>真实阵列排队、退出信用等待；全部最终完成，无无限队列</td></tr>
+<tr><td>64 源饱和</td><td>128,000 次操作；峰值 47 个事务、每 bank ≤6</td><td>普通总配额 ≤48；保留槽不被普通请求消耗</td></tr>
+<tr><td>30.125 ns 内存返回</td><td>16,000 次操作</td><td>非时钟整数倍输入；物理操作仍对齐 500 ticks/cycle，资源不重叠</td></tr>
+<tr><td>gem5 实际预测器轨迹</td><td>CPU、单源、并发及故障负载逐项检查</td><td>查询 / 训练 / 扫描每项恰好两周期，同bank不重叠、sweep不饿死；128,000操作饱和记录127,829次查询、121,727次训练尝试、157,872次扫描，共814,856行issue /done；退出无pending操作</td></tr></table>
+<p>gem5 新增两套各 2,000 操作的采样故障运行：cycle128 / bank0 / slot0，先验证目标为真实 live sample，再翻转编码字 bit0 或 bit0+bit1。单错统计 corrected=1、discarded=0；双错 corrected=0、discarded=1。两套独立数据 oracle 通过，阵列与预测器轨迹检查也通过。默认 sample_fault_bits=[]，不产生任何注入。</p>
+<p>原生证据：<a href="results/coverage-sample-fault-single.log">单错检查</a>、<a href="results/coverage-sample-fault-double.log">双错检查</a>、<a href="results/sample-fault-double/system.mlc.sample-fault.csv">实际翻转轨迹</a>、<a href="results/gem5-sample-fault-double.log">带双错的数据 oracle 运行</a>。这证明采样元数据的指定故障处理，不等于任意数据 / 目录故障可恢复，也不是航天可靠性结论。</p>
+<p>这些数量来自最新 <a href="results/test-summary.json">test-summary.json</a> 与 <a href="results/coverage-hybrid.log">关键路径覆盖</a>、<a href="results/trace-concurrent.log">实际命令区间检查</a>。结果目录中 <code>oracle-hybrid/stats.txt</code> 和 <code>concurrent/stats.txt</code> 保存模拟统计，各子目录的 <code>system.mlc.commands.csv</code> 保存物理操作完成 tick 和 duration。默认时钟为 2 GHz，对应 500 ticks/cycle。</p>
+<p>预测器证据在每个运行子目录的 <code>system.mlc.predictor.csv</code>，查询 kind=0、训练 kind=1、扫描 kind=2。<a href="results/prediction-trace-saturated.log">饱和负载端口验证</a> 与 <a href="results/predictor-timing-test.log">周期单元测试结果</a> 可直接查看。stats 中 predictorTraining 只计成功匹配且未过期的标签；CSV 中训练操作还包含被丢弃的读改写尝试，因此两者不必相等。alias / epoch / queue drop 都要报告，不把受限端口的训练损失隐藏掉。</p>
+<p>新增证据：<a href="results/sampler-compare.log">独立采样器对照</a>、<a href="results/bank-auto-directed.log">无外部训练整合</a>、<a href="results/bank-auto-default-directed.log">默认2,048-cycle窗口整合</a>、<a href="results/bank-live-directed.log">实时准入边界</a>、<a href="results/bank-auto-lint.log">严格 bank lint</a>。Verilator 驱动修复了 reset 后读取未重新计算的 ready 导致的首请求重复，并逐事务计数验证；未删除或放宽原目录 / 编程 / victim 断言。</p>
+<p>完整数据证据：<a href="results/rtl-data-codec.log">codec逐字节对照</a>、<a href="results/rtl-cache-data-local.log">本地bank数据oracle</a>、<a href="results/rtl-cache-data-bank5.log">bank5与高地址验证</a>、<a href="results/cache-data-lint.log">严格数据通路lint</a>、<a href="tests/rtl_cache_data.cc">独立测试源码</a>。本轮每套实际发生3,276次dirty WB、2,424次backing read、R_S665 / R_H2,716 / W_H3,929 / W_S4,621；物理命令无重叠且周期逐次核对。Backing map只响应真实miss，不参与hit或victim的数据产生。数量变化来自新的冷启动策略及新增clean恢复夹具，不能据测试总cycle差异宣称性能收益。</p>
+<p>事务保护证据：<a href="tests/rtl_cache_tbe_fault.hh">实际数据bank的故障测试</a>、<a href="tests/rtl_tbe_ram.cc">四平面存储测试</a>、<a href="results/tbe-ram-eight.log">8槽结果</a>、<a href="results/tbe-ram-single.log">1槽结果</a>。集成测试覆盖incoming / masked merge / encoded / control / write-stage使用前单错，以及读响应反压时四平面和写暂存的全部2,592个保护位；致命测试覆盖编程前、H在途、H已写完、脏WB反压、下层读回包和已发布响应。每个fatal场景独立建立新模型，不通过清缓存假装原脏事务被恢复。</p>
+<p>覆盖写证据：<a href="configs/write_probe.py">定向配置</a>、<a href="overlay/src/pact/tester.cc">独立字节oracle及功能访问</a>、<a href="tests/check_write_probe.py">实际协议 / 阵列轨迹核对</a>、<a href="results/write-probe-pair.log">Pair结果</a>、<a href="results/write-probe-hybrid.log">Hybrid结果</a>、<a href="results/write-probe-fractional.log">非整数返回结果</a>。各配置实际backing读10次、dirty WB23次；oracle初始下层图像非零，disabled payload被污染，压力写入后再回读原始六条行，其中包括functional更新后的脏B。</p>
+<p>多事务证据：<a href="rtl/pact_cache_multi.sv">生产顶层</a>、<a href="tests/rtl_cache_multi.cc">独立数据与协议检查器</a>、<a href="tests/rtl_multi_fault.hh">真实RAM / FF故障测试</a>、<a href="results/rtl-cache-multi-reserved.log">6普通槽运行</a>、<a href="results/rtl-cache-multi-eight.log">8槽消融运行</a>、<a href="results/rtl-cache-multi-bank5.log">bank5运行</a>、<a href="results/cache-multi-lint.log">严格lint</a>。oracle只在真实下层请求出现时提供backing数据；hit数据与dirty victim来自实际数组。已接收的新写尚未执行时，不把它当作旧victim的已提交版本；以内部实际完成交接观察committed版本，最终read response仍与独立最新请求字节比较。</p>
+<h2>还未完成的完整规格项目</h2>
+<p class="note">本节RTL已有八槽RAM、应答隔离、退出队列、受保护行历史与冷启动选择，并验证提前预约全部退出信用及CREDIT_WAIT安全重试；完整验证状态以顶部记录为准。RTL仍未接通完整一致性运输、全bank同步、可选Base Cache /run hints，不能保存任意半执行MRAM或证明灾难恢复。软件gem5侧已另有真实Ruby多核owner /sharer、drain后functional和窄范围warm checkpoint证据；不能把软件支持替代相应RTL。新的单CPU /L1 /Ruby程序也不能支持完整论文性能或八核CPU结论。</p>
+<p>gem5与RTL都允许完整覆盖miss跳过下层read，也都要求部分写保留正确旧图像；LIVE冷启动目录选择已有相同输入对照。两者的事务并行度、tag / commit / ready-valid周期和反馈同步边界仍不相同，不能把348,331个RTL测试周期与gem5执行tick直接并列作为架构性能对比。保护测试范围扩至事务四平面与写暂存，不覆盖所有内部流水 / manager瞬态、组合瞬态故障、编程失败或任意高阶错误；双错fail-closed也不是可继续执行的数据恢复。</p>
+<p>三方逐周期对照范围是采样模块在同一组原子输入下的记录 / 标签，不是全 bank 等价证明。当前 gem5 在事件优先级中先扫描、再处理控制回调；RTL 在一个时钟沿合并输入，完整多事务的同步边界仍需单独对照和统一，不能用 320 万个采样字比较替代该验证。</p>
+<p>RTL 目录虽已紧凑为每 set K 项受保护 sidecar，整个控制器尚未综合到 SRAM 宏 / 网表。完整规格最新匹配基线增量为 85.9375 KiB（包括新列的 384 B 端口流水），不能当作当前 RTL 综合面积。RTL 与 C++ 的控制决策比较也不是周期逐拍等价。</p>
+<p>所有模拟能耗参数尚未标定；当前统计报告物理 R_H/R_S/W_H/W_S 次数。没有 SPEC 结果、综合网表或时序收敛报告。</p>
+</html>

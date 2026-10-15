@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "protocol": "PACT_MLC",
+  "control_stage": 0,
+  "controllers": {
+    "L1Cache": 8,
+    "L2Cache": 1,
+    "Directory": 1
+  },
+  "checks_to_complete": 1000,
+  "watchdog_cycles": 100000,
+  "scope": "independent SLICC namespace /control infrastructure only; Entry.DataBlk still present, NO native MLC LLC"
+}

@@ -1,0 +1,10 @@
+# Independent experimental protocol; do not replace the official MESI reference.
+config RUBY_PROTOCOL_PACT_MLC
+    bool "PACT-MLC experimental protocol entry (array binding in development)"
+    depends on RUBY
+    default n
+
+config RUBY_PROTOCOL_PACT_MLC_NATIVE
+    bool "PACT native LLC data binding (development)"
+    depends on RUBY
+    default n

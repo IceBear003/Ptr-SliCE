@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "requests": 46,
+  "actions": {
+    "full-miss": 22,
+    "read-hit": 9,
+    "partial-miss": 3,
+    "partial-hit": 2,
+    "full-hit": 1,
+    "invalid": 2,
+    "read-miss": 7
+  },
+  "implicit_byte_enable_timing_requests": 4,
+  "implicit_byte_enable_functional_requests": 2,
+  "actual_backing_reads": 10.0,
+  "actual_dirty_writebacks": 23.0,
+  "full_miss_no_read": 22.0,
+  "partial_merges": 5.0,
+  "invalid_writes": 2.0
+}

@@ -1,0 +1,77 @@
+{
+  "status": "passed",
+  "policy": "hybrid",
+  "cores": 2,
+  "output": "PACT_SHARED passed rounds=128 atomic=256 digest=e2c586cf60dde14c",
+  "per_cpu_instructions": [
+    927694.0,
+    649618.0
+  ],
+  "sim_instructions": 1577312.0,
+  "cpu_cycles": 3684404.0,
+  "end_tick": 1842202000,
+  "physical_llc_bytes": 4096,
+  "l2_logical_tags": 80,
+  "actual_private_l1_and_ruby": true,
+  "native_escape_returns": 14184,
+  "virtual_networks": 4,
+  "private_data_by_cpu": {
+    "0": 136,
+    "1": 341
+  },
+  "fresh_clone_init_lines": 549,
+  "fresh_clone_floor": 53248,
+  "fresh_clone_ceiling": 98304,
+  "native_demand_reads": 2939,
+  "native_write_readbacks": 10497,
+  "directory_driven_releases": 102,
+  "native_retired_victims": 9579,
+  "private_owner_data": 477,
+  "no_resident_llc_data_shadow": true,
+  "peak_gate_transactions": 2,
+  "sharing": 36.0,
+  "strict_exits": 36.0,
+  "delta_success": 11.0,
+  "native_partial_merges": 0.0,
+  "actual_physical_banks": [
+    0
+  ],
+  "actual_hs_commits": 36,
+  "actual_strict_hs_drops": 3,
+  "actual_hs_to_soft_only_drops": 7,
+  "hs_examples": [
+    {
+      "tick": "40945000",
+      "bank": "0",
+      "set": "1",
+      "tile": "3",
+      "main_owner": "28736",
+      "side_owner": "36928"
+    },
+    {
+      "tick": "189908000",
+      "bank": "0",
+      "set": "0",
+      "tile": "0",
+      "main_owner": "28672",
+      "side_owner": "32768"
+    },
+    {
+      "tick": "201030000",
+      "bank": "0",
+      "set": "0",
+      "tile": "2",
+      "main_owner": "28672",
+      "side_owner": "32768"
+    },
+    {
+      "tick": "210012000",
+      "bank": "0",
+      "set": "0",
+      "tile": "3",
+      "main_owner": "28672",
+      "side_owner": "32768"
+    }
+  ],
+  "scope": "actual x86 single/clone shared CPU/L1/Ruby execution, independent bytes and native causality; not SPEC benefit or full RTL transport"
+}

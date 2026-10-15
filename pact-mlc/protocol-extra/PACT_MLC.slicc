@@ -1,0 +1,10 @@
+// Stage 0: independent protocol namespace /build entry. The unchanged official
+// control machines are reused, NOT the student's modified SLICC code.
+// This is still SRAM-style Entry.DataBlk control. Native array actions and
+// owner-retirement transport must replace the L2 include before MLC claims.
+protocol "PACT_MLC" use_secondary_load_linked;
+include "MESI_Two_Level-msg.sm";
+include "MESI_Two_Level-L1cache.sm";
+include "MESI_Two_Level-L2cache.sm";
+include "MESI_Two_Level-dir.sm";
+include "MESI_Two_Level-dma.sm";

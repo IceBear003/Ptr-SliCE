@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "ruby_request_sources": 2,
+  "l1_controllers": 2,
+  "l2_controllers": 1,
+  "tick_seconds": 1e-09,
+  "system_and_ruby_clock_hz": 1000000000,
+  "checks_to_complete": 1000,
+  "tester_watchdog_cycles": 50000,
+  "scope": "official MESI_Two_Level SRAM data /Ruby infrastructure reference; NOT new MLC LLC or real CPUs"
+}

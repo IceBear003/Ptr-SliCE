@@ -1,0 +1,2 @@
+COMPACT_PASS checks=14 main_bits=576 side_bits=144
+rtl/tb_compact.sv:79: $finish called at 2090000 (1ps)

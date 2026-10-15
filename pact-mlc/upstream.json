@@ -1,0 +1,15 @@
+{
+  "project": "PACT-MLC",
+  "upstream": "https://github.com/gem5/gem5.git",
+  "tag": "v25.1.0.1",
+  "commit": "c8222cc67a399bfc01e8658dd14b30d5bfd634f9",
+  "build_preset": "PACT",
+  "isa_enabled": false,
+  "ruby_enabled": false,
+  "additional_build_presets": {
+    "PACT_X86": {"isa_enabled": true, "isa": "x86", "ruby_enabled": false}
+  },
+  "module_sources": "gem5/src/pact",
+  "shared_core": "core",
+  "legacy_source_dependencies": []
+}

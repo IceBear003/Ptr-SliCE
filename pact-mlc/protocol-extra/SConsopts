@@ -1,0 +1,10 @@
+Import('*')
+main.Append(PROTOCOL_DIRS=[Dir('.')])
+# Register our SimObject conversion in the existing SLICC extension build,
+# without modifying any tracked upstream parser or generator file.
+import sys
+sys.path.insert(0,Dir('#src/mem').abspath)
+from slicc.symbols.StateMachine import python_class_map
+python_class_map['PactSliccGate']='PactSliccGate'
+# The external type's versioned protocol/PactSliccGate.hh wrapper is included
+# in this protocol's generated Types.hh; no global include is necessary.

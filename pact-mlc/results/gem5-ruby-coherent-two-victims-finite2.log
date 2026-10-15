@@ -1,0 +1,20 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+src/mem/dram_interface.cc:690: warn: DRAM device capacity (8192 Mbytes) does not match the address range assigned (1 Mbytes)
+src/base/statistics.hh:279: warn: One of the stats is a legacy stat. Legacy stat is a stat that does not belong to any statistics::Group. Legacy stat is deprecated.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:36:32
+gem5 executing on IceBearsUbuntu, pid 1624454
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-coherent-two-victims-finite2' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py' --coherent-two-victims --mem-size 1MiB --finite-buffers 2
+
+info: Standard input is not a terminal, disabling listeners.
+PACT_FINITE_BUFFERS count=110 capacity=2 nativeCommands=32
+PACT_NATIVE_LLC: actual SLICC async native data, NO resident L2 Entry.DataBlk; Hybrid binding in development
+src/mem/ruby/system/Sequencer.cc:707: warn: Replacement policy updates recently became the responsibility of SLICC state machines. Make sure to setMRU() near callbacks in .sm files!
+PACT_COHERENT_TRAINER_RESULT {"status":"passed","checks":1725,"completed":31,"scope":"actual CPU/Ruby bytes; placement coverage must be checked separately"}
+PACT_NATIVE_LLC drained after tester stopped issuing; grace=simulate() limit reached
+PACT_NATIVE_LLC completed tick=6733000

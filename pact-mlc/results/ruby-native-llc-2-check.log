@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "protocol": "PACT_MLC_NATIVE",
+  "controllers": {
+    "L1Cache": 2,
+    "L2Cache": 1,
+    "Directory": 1
+  },
+  "ruby_check_threshold": 1000,
+  "native_read_transactions": 4587,
+  "native_write_readback_transactions": 5819,
+  "directory_driven_releases": 4399,
+  "no_resident_l2_data_block": true,
+  "peak_gate_transactions": 3,
+  "in_flight_after_endpoint_drain": 0,
+  "head_identity_conflicts": 34572,
+  "no_native_backing_access_or_physical_eviction": true,
+  "scope": "actual coherent Pair LLC data, endpoint drain and Ruby byte oracle; NOT Hybrid two-owner retirement, CPU/SPEC, protocol checkpoint or NoC escape proof"
+}

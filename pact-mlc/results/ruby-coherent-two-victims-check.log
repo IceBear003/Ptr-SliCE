@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "cpu_operations": 31,
+  "cpu_oracle_checks": 1725,
+  "cpu_read_replies": 25,
+  "cpu_byte_comparisons": 1600,
+  "real_shared_tile": true,
+  "sharing": 1,
+  "strictExits": 1,
+  "two_distinct_dirty_owners_recalled": true,
+  "two_images_protected_and_tbe_read": true,
+  "two_directory_acks_before_replacement_program": true,
+  "physical_retirements": 4,
+  "max_victims": 2,
+  "owner_data_replies": 2,
+  "exclusive_clean_acks": 0,
+  "sharer_acks": 0,
+  "dirty_directory_handoffs": 3,
+  "clean_directory_notifications": 2,
+  "no_native_backing_reads": true,
+  "no_resident_l2_data_block": true,
+  "scope": "actual coherent victim transport; shared/two-owner claims require their explicit coverage fields; finite-buffer execution is not formal deadlock freedom, full RTL or SPEC proof"
+}

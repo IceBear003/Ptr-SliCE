@@ -1,0 +1,1 @@
+{"status": "passed", "expected_exit": -6, "rejected_before_any_timing_or_array_command": true, "scope": "actual cold ELF load without real directory binding is fail-closed"}

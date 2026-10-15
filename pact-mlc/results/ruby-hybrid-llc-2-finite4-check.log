@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "finite_protocol_and_router_buffers": 110,
+  "ordinary_buffer_capacity": 4,
+  "ruby_check_threshold": 1000,
+  "physical_retirements": 2137,
+  "max_victims": 1,
+  "owner_data_replies": 986,
+  "exclusive_clean_acks": 29,
+  "sharer_acks": 224,
+  "dirty_directory_handoffs": 1710,
+  "clean_directory_notifications": 427,
+  "no_native_backing_reads": true,
+  "no_resident_l2_data_block": true,
+  "scope": "actual coherent victim transport; shared/two-owner claims require their explicit coverage fields; finite-buffer execution is not formal deadlock freedom, full RTL or SPEC proof"
+}

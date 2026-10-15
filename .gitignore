@@ -1,0 +1,16 @@
+# Keep local environments, sensitive files and generated bulk data out of Git.
+**/__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.repro-conda/
+.repro-venv/
+.doc-venv/
+m5out/
+tmp/
+/code-2026-3-3/
+/meetings/
+/research/papers/
+/pact-mlc/gem5/
+/pact-mlc/results/

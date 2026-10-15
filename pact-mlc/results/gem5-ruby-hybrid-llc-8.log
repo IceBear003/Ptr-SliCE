@@ -1,0 +1,18 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+src/mem/dram_interface.cc:690: warn: DRAM device capacity (8192 Mbytes) does not match the address range assigned (1 Mbytes)
+src/base/statistics.hh:279: warn: One of the stats is a legacy stat. Legacy stat is a stat that does not belong to any statistics::Group. Legacy stat is deprecated.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:35:53
+gem5 executing on IceBearsUbuntu, pid 1623645
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/ruby-hybrid-llc-8' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/ruby_native_llc_probe.py' --hybrid --num-cpus 8 --native-sets 2 --native-ways 2 --native-extra-tags 1 --maxloads 1000 --mem-size 1MiB
+
+info: Standard input is not a terminal, disabling listeners.
+PACT_NATIVE_LLC: actual SLICC async native data, NO resident L2 Entry.DataBlk; Hybrid binding in development
+src/mem/ruby/system/Sequencer.cc:707: warn: Replacement policy updates recently became the responsibility of SLICC state machines. Make sure to setMRU() near callbacks in .sm files!
+PACT_NATIVE_LLC drained after tester stopped issuing; grace=simulate() limit reached
+PACT_NATIVE_LLC completed tick=283197000

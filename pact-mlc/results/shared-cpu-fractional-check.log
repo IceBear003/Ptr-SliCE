@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "policy": "hybrid",
+  "cores": 2,
+  "output": "PACT_SHARED passed rounds=128 atomic=256 digest=e2c586cf60dde14c",
+  "per_cpu_instructions": [
+    926362.0,
+    648052.0
+  ],
+  "sim_instructions": 1574414.0,
+  "cpu_cycles": 3688240.0,
+  "end_tick": 1844120000,
+  "physical_llc_bytes": 4096,
+  "l2_logical_tags": 80,
+  "actual_private_l1_and_ruby": true,
+  "native_escape_returns": 14065,
+  "virtual_networks": 4,
+  "private_data_by_cpu": {
+    "0": 142,
+    "1": 334
+  },
+  "fresh_clone_init_lines": 549,
+  "fresh_clone_floor": 53248,
+  "fresh_clone_ceiling": 98304,
+  "native_demand_reads": 3042,
+  "native_write_readbacks": 10483,
+  "directory_driven_releases": 175,
+  "native_retired_victims": 9492,
+  "private_owner_data": 476,
+  "no_resident_llc_data_shadow": true,
+  "peak_gate_transactions": 3,
+  "sharing": 56.0,
+  "strict_exits": 56.0,
+  "delta_success": 10.0,
+  "native_partial_merges": 0.0,
+  "actual_physical_banks": [
+    0
+  ],
+  "scope": "actual x86 single/clone shared CPU/L1/Ruby execution, independent bytes and native causality; not SPEC benefit or full RTL transport"
+}

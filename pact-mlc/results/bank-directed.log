@@ -1,0 +1,2 @@
+BANK_PASS checks=4
+rtl/tb_bank.sv:46: $finish called at 1420000 (1ps)

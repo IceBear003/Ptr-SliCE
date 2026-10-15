@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "policy": "reference",
+  "cores": 1,
+  "output": "PACT_CPU passed digest=07348cfa6e3e3d5d",
+  "per_cpu_instructions": [
+    360706.0
+  ],
+  "sim_instructions": 360706.0,
+  "cpu_cycles": 1028954.0,
+  "end_tick": 514477000,
+  "physical_llc_bytes": 4096,
+  "l2_logical_tags": 64,
+  "actual_private_l1_and_ruby": true,
+  "scope": "actual x86 single/clone shared CPU/L1/Ruby execution, independent bytes and native causality; not SPEC benefit or full RTL transport"
+}

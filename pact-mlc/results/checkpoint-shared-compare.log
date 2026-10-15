@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "checkpoint_tick": 3251500,
+  "end_tick": 87184500,
+  "verified_saved_lines": 5,
+  "saved_dirty_owners": 5,
+  "saved_delta_lines": 0,
+  "saved_modes": {
+    "4": 1,
+    "3": 1,
+    "0": 508,
+    "2": 2
+  },
+  "identical_continuation_events": {
+    "commands": 9797,
+    "requests": 1994,
+    "backing": 1391,
+    "predictor": 84650,
+    "pipeline": 26445,
+    "tbe": 50703
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "trace_rows": 991118,
+  "query_operations": 18391,
+  "training_operations": 235496,
+  "sweep_operations": 241672,
+  "pending_at_exit": 0,
+  "operation_latency_cycles": 2,
+  "same_bank_port_nonoverlap": true,
+  "background_sweep_not_starved": true
+}

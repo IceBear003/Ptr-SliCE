@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "exercised_counters": {
+    "sharing": 1.0,
+    "strictExits": 1.0,
+    "deltaSuccess": 100.0,
+    "deltaFail": 42.0,
+    "maxConcurrent": 1.0,
+    "maxInFlight": 1.0,
+    "maxBankInFlight": 1.0,
+    "arrayWaitCycles": 0.0,
+    "exitWaitCycles": 0.0
+  }
+}

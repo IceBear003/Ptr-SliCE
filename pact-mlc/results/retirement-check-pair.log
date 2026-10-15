@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "oracle": {
+    "status": "passed",
+    "checks": 532,
+    "native_requests": 7,
+    "main_completed": 5,
+    "preflight_rejects": 20,
+    "max_victims": 1,
+    "owner_replies": 1,
+    "invalidation_acks": 2,
+    "memory_reads": 2,
+    "memory_writes": 3,
+    "retirements": 3,
+    "older_victim_read_progress": true,
+    "unrelated_read_while_wb_ack_held": true,
+    "fault_bit": -1,
+    "scope": "actual native retirement gate; simulated permission peer, NOT Ruby /SLICC coherence"
+  },
+  "owner_capture_cycles": 1,
+  "held_wb_ack_cycles": 80,
+  "all_or_none_reject_then_older_victim_read": true,
+  "protected_owner_image_write_read": true,
+  "remote_victim_local_sense_skipped": true,
+  "destroy_after_every_dirty_handoff": true,
+  "scope": "actual native gate with simulated permission peer; NOT Ruby/SLICC protocol, functional/checkpoint or NoC escape proof"
+}

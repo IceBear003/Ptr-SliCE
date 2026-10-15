@@ -1,0 +1,5 @@
+{
+  "status": "passed",
+  "expected_reference_alarm_exit": -6,
+  "scope": "reproduces original 50k alarm, NOT a successful reference run"
+}

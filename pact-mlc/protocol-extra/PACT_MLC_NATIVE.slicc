@@ -1,0 +1,9 @@
+// Actual native LLC endpoint in development; not a memory-side insertion.
+protocol "PACT_MLC_NATIVE" use_secondary_load_linked;
+include "MESI_Two_Level-msg.sm";
+include "PACT_SliccGate.sm";
+include "PACT_NativeCmd.sm";
+include "PACT_Native-L1cache.sm";
+include "PACT_Native-L2cache.sm";
+include "PACT_Native-dir.sm";
+include "MESI_Two_Level-dma.sm";

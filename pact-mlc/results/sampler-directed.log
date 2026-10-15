@@ -1,0 +1,2 @@
+SAMPLER_PASS checks=12
+rtl/tb_sampler.sv:75: $finish called at 170390000 (1ps)

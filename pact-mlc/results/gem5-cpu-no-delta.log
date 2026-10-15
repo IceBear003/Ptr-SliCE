@@ -1,0 +1,15 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+src/arch/x86/linux/se_workload.cc:76: warn: Unknown operating system; assuming Linux.
+src/base/statistics.hh:279: warn: One of the stats is a legacy stat. Legacy stat is a stat that does not belong to any statistics::Group. Legacy stat is deprecated.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:39:53
+gem5 executing on IceBearsUbuntu, pid 1624946
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu-no-delta' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/cpu_probe.py' --binary '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/cpu_probe' --no-delta
+
+info: Standard input is not a terminal, disabling listeners.
+PACT_CPU_RESULT {"status": "passed", "cpu": "X86TimingSimpleCPU", "cores": 1, "ruby": false, "l1": false, "cache_payload_bytes": 2048, "working_set_bytes": 8192, "pair_only": false, "delta": false, "memory_latency": "30ns", "exit_cause": "exiting with last active thread context", "exit_code": 0, "end_tick": 5644463000}

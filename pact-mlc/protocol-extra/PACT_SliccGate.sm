@@ -1,0 +1,26 @@
+structure(PactSliccGate, external="yes") {
+  int functionalControl(Packet *pkt);
+  void functionalRead(Addr addr, Packet *pkt);
+  int functionalWrite(Addr addr, Packet *pkt);
+  int functionalPrivateWrite(Addr addr, Packet *pkt);
+  int functionalDirectoryWrite(Addr addr, Packet *pkt);
+  bool permits(Addr, int);
+  bool dataBusy(Addr);
+  bool nativeFrozen(Addr);
+  void pollNativeReturns();
+  void replyMeta(Addr, int, Tick, bool, bool, bool, NetDest, MachineID);
+  void replyMissing(Addr, int, Tick);
+  void invalidateQueries(Addr);
+  bool canDrop(Addr, int, Tick);
+  void tagDropped(Addr, int, Tick);
+  bool hasCandidate(Addr);
+  void pinCandidate(Addr, Addr);
+  Addr candidate(Addr);
+  bool read(Addr, int);
+  bool write(Addr, int, DataBlock, bool, bool);
+  bool release(Addr, int);
+  bool ready(Addr);
+  bool released(Addr);
+  DataBlock data(Addr);
+  void consume(Addr);
+}

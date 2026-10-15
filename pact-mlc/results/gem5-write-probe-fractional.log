@@ -1,0 +1,13 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:45:06
+gem5 executing on IceBearsUbuntu, pid 1625717
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/write-probe-fractional' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/write_probe.py' --memory-latency 30.125ns
+
+info: Standard input is not a terminal, disabling listeners.
+PACT_WRITE_PROBE tick=2170500 operations=46 hybrid=False passed

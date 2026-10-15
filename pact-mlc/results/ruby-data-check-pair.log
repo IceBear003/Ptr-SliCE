@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "oracle": {
+    "status": "passed",
+    "operations": 244,
+    "checks": 53681,
+    "peak_frames": 8,
+    "port_retries": 25,
+    "denied": 237,
+    "corrected": 576,
+    "consumer_wakeups": 244
+  },
+  "interface_jobs": 244,
+  "native_packets": 360,
+  "clean_fill_without_dirty_wb": true,
+  "dirty_owner_return_without_update": 8,
+  "actual_write_then_actual_readback": 116,
+  "actual_ruby_consumer_wakeups": 244,
+  "polling_used_for_positive_completion": false,
+  "per_address_packet_correlation": true,
+  "cross_address_lookup_reorder_positions": 4,
+  "scope": "Ruby DataBlock adapter and actual MLC paths; NOT a Ruby LLC coherence controller"
+}

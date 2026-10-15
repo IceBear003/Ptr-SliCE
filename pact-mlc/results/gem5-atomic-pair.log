@@ -1,0 +1,14 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 25.1.0.1
+gem5 compiled Oct 15 2026 04:27:54
+gem5 started Oct 15 2026 04:44:44
+gem5 executing on IceBearsUbuntu, pid 1625597
+command line: '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/gem5/build/PACT_RUBY_X86/gem5.opt' -d '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/atomic-pair' '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/configs/atomic_probe.py' --pair-only
+
+info: Standard input is not a terminal, disabling listeners.
+PACT_ATOMIC_RESULT {"status":"passed","operations":589,"rmw_attempts":347,"rmw_updates":328,"cas_failures":16,"rejected":8,"amo_calls":246,"contended_amos":128,"response_holds":118,"checks":6667}
+PACT_ATOMIC_PROBE tick=24420000 passed

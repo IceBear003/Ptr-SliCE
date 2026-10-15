@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "oracle": {
+    "status": "passed",
+    "checks": 657,
+    "native_requests": 17,
+    "protocol_writes": 1,
+    "native_writes": 2,
+    "backing_reads": 1,
+    "latest_refetches": 1,
+    "release_completions": 2,
+    "request_retries": 1,
+    "response_rejections": 1,
+    "release_side": false,
+    "scope": "actual native release packets and real external WriteResp; simulated protocol peer, NOT Ruby /SLICC"
+  },
+  "real_external_write_response_before_authorization": true,
+  "release_hit_commit_cycles": 4,
+  "release_miss_ack_cycles": 2,
+  "response_hold_cycles": 80,
+  "freeze_retained_until_accepted_response": true,
+  "no_release_array_tbe_pipeline_or_backing_access": true,
+  "hs_survivor_domain_unchanged": true,
+  "scope": "real native packets; simulated protocol peer, NOT Ruby /SLICC or checkpoint proof"
+}
