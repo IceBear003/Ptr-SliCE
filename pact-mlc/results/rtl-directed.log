@@ -1,2 +1,0 @@
-RTL_PASS checks=12 commands=15 victims=1
-rtl/tb_manager.sv:95: $finish called at 3270000 (1ps)

@@ -1,2 +1,0 @@
-BANK_AUTO_PASS window=64 checks=23 queries=14 commits=13 shared_updates=1 delta_success=1 delta_overflow=1
-rtl/tb_bank_auto.sv:118: $finish called at 6680000 (1ps)

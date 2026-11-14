@@ -1,0 +1,11 @@
+// Isolated own-LLC three-level variant; original verified source is unchanged.
+protocol "PACT_MLC_NATIVE" use_secondary_load_linked, use_secondary_store_conditional, supports_flushes;
+include "PACT_Native-msg.sm";
+include "MESI_Three_Level-msg.sm";
+include "PACT_SliccGate.sm";
+include "PACT_NativeCmd.sm";
+include "MESI_Three_Level-L0cache.sm";
+include "PACT_Three-Level-L1cache.sm";
+include "PACT_Native-L2cache.sm";
+include "PACT_Native-dir.sm";
+include "MESI_Two_Level-dma.sm";

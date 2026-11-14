@@ -1,8 +1,0 @@
-{
-  "target": "PACT_RUBY_X86",
-  "native_source_fingerprint": "e4aec144656881a9737d04351dd29c4f964dd201f56809940d1721583651533e",
-  "binary_sha256": "41cab7b004f709fc84feaf77ef2ddcecb15c2c869b111521085487a584a264cf",
-  "build_config_sha256": "6a409a9b9c7ca0a205420589a6cd2a03417555e95e71b7ead7b083fbb2e4231d",
-  "upstream_commit": "c8222cc67a399bfc01e8658dd14b30d5bfd634f9",
-  "timestamp_utc": "2026-10-14T20:28:32.414374+00:00"
-}

@@ -1,7 +1,0 @@
-make: Entering directory '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/obj_policy'
-ccache g++  -I.  -MMD -I/usr/local/share/verilator/include -I/usr/local/share/verilator/include/vltstd -DVERILATOR=1 -DVM_COVERAGE=0 -DVM_SC=0 -DVM_TIMING=0 -DVM_TRACE=0 -DVM_TRACE_FST=0 -DVM_TRACE_VCD=0 -DVM_TRACE_SAIF=0 -faligned-new -fcf-protection=none -Wno-bool-operation -Wno-int-in-bool-context -Wno-shadow -Wno-sign-compare -Wno-subobject-linkage -Wno-tautological-compare -Wno-uninitialized -Wno-unused-but-set-parameter -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-variable    -std=c++17   -Os  -c -o rtl_policy_compare.o /home/icebear_003/桌面/Ptr-SliCE/pact-mlc/tests/rtl_policy_compare.cc
-g++    rtl_policy_compare.o verilated.o verilated_dpi.o verilated_threads.o Vpact_manager__ALL.a    -pthread -lpthread -latomic   -o Vpact_manager
-make: Leaving directory '/home/icebear_003/桌面/Ptr-SliCE/pact-mlc/results/obj_policy'
-- V e r i l a t i o n   R e p o r t: Verilator 5.047 devel rev v5.046-99-g9d38a6356
-- Verilator: Built from 0.000 MB sources in 0 modules, into 0.000 MB in 0 C++ files needing 0.000 MB
-- Verilator: Walltime 1.590 s (elab=0.000, cvt=0.000, bld=1.590); cpu 0.001 s on 2 threads; allocated 26.719 MB

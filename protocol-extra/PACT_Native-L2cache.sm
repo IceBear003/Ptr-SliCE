@@ -1,0 +1,2165 @@
+/*
+ * Copyright (c) 2020 ARM Limited
+ * All rights reserved
+ *
+ * The license below extends only to copyright in the software and shall
+ * not be construed as granting a license to any other intellectual
+ * property including but not limited to intellectual property relating
+ * to a hardware implementation of the functionality of the software
+ * licensed hereunder.  You may use the software subject to the license
+ * terms below provided that you ensure that this notice is replicated
+ * unmodified and in its entirety in all distributions of the software,
+ * modified or unmodified, in source code or in binary form.
+ *
+ * Copyright (c) 1999-2013 Mark D. Hill and David A. Wood
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met: redistributions of source code must retain the above copyright
+ * notice, this list of conditions and the following disclaimer;
+ * redistributions in binary form must reproduce the above copyright
+ * notice, this list of conditions and the following disclaimer in the
+ * documentation and/or other materials provided with the distribution;
+ * neither the name of the copyright holders nor the names of its
+ * contributors may be used to endorse or promote products derived from
+ * this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ * OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+
+machine(MachineType:L2Cache, "MESI Directory L2 Cache CMP")
+ : CacheMemory * L2cache;
+   PactSliccGate * mlc_gate;
+   MessageBuffer * memoryInvFromDir, network="From", virtual_network="4", vnet_type="request";
+   MessageBuffer * nativeCommands;
+   MessageBuffer * nativeReplies, network="From", virtual_network="3", vnet_type="response";
+   Cycles l2_request_latency := 2;
+   Cycles l2_response_latency := 2;
+   Cycles to_l1_latency := 1;
+
+  // Message Queues
+  // From local bank of L2 cache TO the network
+  MessageBuffer * DirRequestFromL2Cache, network="To", virtual_network="0",
+    vnet_type="request";  // this L2 bank -> Memory
+
+  MessageBuffer * L1RequestFromL2Cache, network="To", virtual_network="2",
+    vnet_type="request";  // this L2 bank -> a local L1
+
+  MessageBuffer * responseFromL2Cache, network="To", virtual_network="1",
+    vnet_type="response";  // this L2 bank -> a local L1 || Memory
+
+  // FROM the network to this local bank of L2 cache
+  MessageBuffer * unblockToL2Cache, network="From", virtual_network="2",
+    vnet_type="unblock";  // a local L1 || Memory -> this L2 bank
+
+  MessageBuffer * L1RequestToL2Cache, network="From", virtual_network="0",
+    vnet_type="request";  // a local L1 -> this L2 bank
+
+  MessageBuffer * responseToL2Cache, network="From", virtual_network="1",
+    vnet_type="response";  // a local L1 || Memory -> this L2 bank
+{
+  // STATES
+  state_declaration(State, desc="L2 Cache states", default="L2Cache_State_NP") {
+    // Base states
+    NP, AccessPermission:Invalid, desc="Not present in either cache";
+    SS, AccessPermission:Read_Only, desc="L2 cache entry Shared, also present in one or more L1s";
+    M, AccessPermission:Read_Write, desc="L2 cache entry Modified, not present in any L1s", format="!b";
+    MT, AccessPermission:Maybe_Stale, desc="L2 cache entry Modified in a local L1, assume L2 copy stale", format="!b";
+
+    // L2 replacement
+    M_I, AccessPermission:Busy, desc="L2 cache replacing, have all acks, sent dirty data to memory, waiting for ACK from memory";
+    MT_I, AccessPermission:Busy, desc="L2 cache replacing, getting data from exclusive";
+    MCT_I, AccessPermission:Busy, desc="L2 cache replacing, clean in L2, getting data or ack from exclusive";
+    I_I, AccessPermission:Busy, desc="L2 replacing clean data, need to inv sharers and then drop data";
+    S_I, AccessPermission:Busy, desc="L2 replacing dirty data, collecting acks from L1s";
+
+    // Transient States for fetching data from memory
+    ISS, AccessPermission:Busy, desc="L2 idle, got single L1_GETS, issued memory fetch, have not seen response yet";
+    IS, AccessPermission:Busy, desc="L2 idle, got L1_GET_INSTR or multiple L1_GETS, issued memory fetch, have not seen response yet";
+    IM, AccessPermission:Busy, desc="L2 idle, got L1_GETX, issued memory fetch, have not seen response(s) yet";
+
+    // Blocking states
+    SS_MB, AccessPermission:Busy, desc="Blocked for L1_GETX from SS";
+    MT_MB, AccessPermission:Busy, desc="Blocked for L1_GETX from MT";
+
+    MT_IIB, AccessPermission:Busy, desc="Blocked for L1_GETS from MT, waiting for unblock and data";
+    MT_IB, AccessPermission:Busy, desc="Blocked for L1_GETS from MT, got unblock, waiting for data";
+    MT_SB, AccessPermission:Busy, desc="Blocked for L1_GETS from MT, got data,  waiting for unblock";
+
+    I_F, AccessPermission:Busy, desc="Flushing from NP,SS,M state, waiting for memory ack/sharers ack";
+    I_FF, AccessPermission:Busy, desc="Flushing from SS state, waiting for sharers acks and memory ack";
+    MT_F, AccessPermission:Busy, desc="Flushing from MT state, waiting for data from owner";
+    PR_M, AccessPermission:Busy, desc="Held private return, final state M; awaiting real DATA programming";
+    PR_SS, AccessPermission:Busy, desc="Held private return, final state SS; awaiting real DATA programming";
+    DS_IIB, AccessPermission:Busy, desc="Absent shared read: wait for actual source DATA and requester unblock";
+    DS_IB, AccessPermission:Busy, desc="Absent shared read: wait for actual source DATA";
+    DS_SB, AccessPermission:Busy, desc="Absent shared read: wait for requester unblock";
+    DS_X, AccessPermission:Busy, desc="Absent shared GETX: actual source DATA and other invalidation ACKs";
+    DS_I, AccessPermission:Busy, desc="Absent dirty shared retirement: actual source DATA and other ACKs";
+  }
+
+  // EVENTS
+  enumeration(Event, desc="L2 Cache events") {
+    // L2 events
+
+    Native_MetaQuery, desc="Read actual metadata without data or permission mutation";
+    Native_DropTag, desc="Remove native-retired tag after actual handoff";
+    Native_KeepTag, desc="Publish retained owner after actual latest-data restore";
+    // events initiated by the local L1s
+    L1_GET_INSTR,            desc="a L1I GET INSTR request for a block maped to us";
+    L1_GETS,                 desc="a L1D GETS request for a block maped to us";
+    L1_GETX,                 desc="a L1D GETX request for a block maped to us";
+    L1_UPGRADE,                 desc="a L1D GETX request for a block maped to us";
+
+    L1_PUTX,                 desc="L1 replacing data";
+    L1_PUTX_old,             desc="L1 replacing data, but no longer sharer";
+
+    // events initiated by this L2
+    L2_Replacement,     desc="L2 Replacement", format="!r";
+    L2_Replacement_clean,     desc="L2 Replacement, but data is clean", format="!r";
+
+    // events from memory controller
+    Mem_Data,     desc="data from memory", format="!r";
+    Mem_Ack,     desc="ack from memory", format="!r";
+
+    // M->S data writeback
+    WB_Data,  desc="data from L1";
+    WB_Data_clean,  desc="clean data from L1";
+    Ack,      desc="writeback ack";
+    Ack_all,      desc="writeback ack";
+
+    Unblock, desc="Unblock from L1 requestor";
+    Exclusive_Unblock, desc="Unblock from L1 requestor";
+
+    IO_Inv, desc="Directory invalidation on bounded request-only class";
+    MEM_Inv, desc="Invalidation from directory";
+
+    Flush, desc="Flush request, write to mem";
+    Flush_NP, desc="Flush request not present in requestor L1 and L0, write to mem";
+    Flush_Clean, desc="Flush request, clean data, no write to mem";
+    Flush_NP_Clean, desc="Flush request not present in requestor L1 and L0, clean data, no write to mem";
+    Flush_Data, desc="Data from L1 for flush, need to write to mem";
+    Flush_Data_Clean, desc="Data from L1 for flush, no write to mem";
+    Shared_Return, desc="Actual PUTS from one of multiple recorded sharers";
+    Shared_Last, desc="Actual PUTS from the last recorded sharer";
+    Shared_Return_Data, desc="Actual shared return needs data before ACK";
+    Shared_Last_Data, desc="Last shared return needs data before ACK";
+    Private_Clean_Data, desc="Clean PUTX needs real private TBE DATA before ACK";
+    Shared_Old, desc="Late PUTS after actual responsibility moved elsewhere";
+    Shared_Wait, desc="PUTS waits for actual pending coherence transaction";
+    Private_Data, desc="Real private return DATA ready for metadata commit";
+    Native_DataAbsent, desc="Commit actual data-only removal, keeping exclusive metadata";
+    Native_TagOnlyFlush, desc="Retire one tag-only entry from the paid finite final scanner";
+    Native_SharedCleanFlush, desc="Clean shared tag-only final scanner retirement";
+    Shared_Read, desc="Actual shared data absent: forward read to retained private copy";
+    Shared_Exclusive, desc="Actual shared data absent: collect data and permissions for GETX";
+    Shared_Dirty_Last, desc="Last recorded source returns real dirty PUTX payload";
+    Shared_Retire, desc="Actual absent dirty shared line: private DATA and all ACKs";
+    Shared_Clean_Retire, desc="Actual absent clean shared line: ACK-only permission return";
+    Shared_Source, desc="Actual source DATA while other sharers remain";
+    Shared_Source_Last, desc="Actual source DATA completes permission collection";
+    Shared_Ack, desc="Actual non-source sharer acknowledgement";
+    Shared_Ack_Last, desc="Actual last non-source acknowledgement after DATA";
+    Maintain_NP, desc="Global clean-invalidate when this logical line is absent";
+    Maintain_Local, desc="Global clean-invalidate of resident unshared data";
+    Maintain_Owner, desc="Global clean-invalidate of actual private owner";
+    Maintain_Shared, desc="Global clean-invalidate of resident dirty shared data";
+    Maintain_CleanShared, desc="Global clean-invalidate of RAM-current shared data";
+    Maintain_AbsentShared, desc="Global clean-invalidate collects absent dirty shared data";
+    Maintain_Wait, desc="Global clean-invalidate waits behind actual transient responsibility";
+    Maintain_MemAck, desc="Actual directory completion for a global clean-invalidate";
+  }
+
+  // TYPES
+
+  // CacheEntry
+  structure(Entry, desc="...", interface="AbstractCacheEntry") {
+    State CacheState,          desc="cache state";
+    NetDest Sharers,               desc="tracks the L1 shares on-chip";
+    MachineID Exclusive,          desc="Exclusive holder of block";
+    bool Dirty, default="false", desc="data is dirty";
+    bool DataPresent, default="false", desc="Actual native array ownership, independent from this logical tag";
+  }
+
+  // TBE fields
+  structure(TBE, desc="...") {
+    Addr addr,            desc="Physical address for this TBE";
+    State TBEState,             desc="Transient state";
+    DataBlock DataBlk,          desc="Finite transient latest-data snapshot only";
+    bool DataValid, default="false", desc="Snapshot was acquired from actual source";
+    bool FlushPending, default="false", desc="One actual CPU clean-invalidate waits for directory ACK";
+    bool MemoryAccepted, default="false", desc="Actual directory MEMORY_ACK observed";
+    bool Dirty, default="false", desc="Data is Dirty";
+    MachineID Requestor,        desc="Who allocated this TBE";
+    Addr PactPC, default="0";
+    bool PactPCValid, default="false";
+    int PactOrigin, default="0";
+    Tick PactAccessID, default="0"; // First miss cause, diagnostic ID only.
+    bool ReturnShared, default="false", desc="Held return was actual PUTS rather than clean PUTX";
+
+
+    NetDest L1_GetS_IDs,            desc="Set of the internal processors that want the block in shared state";
+    MachineID L1_GetX_ID,          desc="ID of the L1 cache to forward the block to once we get a response";
+    int pendingAcks,            desc="number of pending acks for invalidates during writeback";
+  }
+
+  structure(TBETable, external="yes") {
+    TBE lookup(Addr);
+    void allocate(Addr);
+    void deallocate(Addr);
+    bool isPresent(Addr);
+  }
+
+  TBETable TBEs, template="<L2Cache_TBE>", constructor="m_number_of_TBEs";
+
+  Tick clockEdge();
+  Tick cyclesToTicks(Cycles c);
+  Cycles ticksToCycles(Tick t);
+
+  void set_cache_entry(AbstractCacheEntry a);
+  void unset_cache_entry();
+  void set_tbe(TBE a);
+  void unset_tbe();
+  void wakeUpBuffers(Addr a);
+  void wakeUpAllBuffers(Addr a);
+  void profileMsgDelay(int virtualNetworkType, Cycles c);
+  MachineID mapAddressToMachine(Addr addr, MachineType mtype);
+
+  // inclusive cache, returns L2 entries only
+  Entry getCacheEntry(Addr addr), return_by_pointer="yes" {
+    return static_cast(Entry, "pointer", L2cache[addr]);
+  }
+
+  bool isSharer(Addr addr, MachineID requestor, Entry cache_entry) {
+    if (is_valid(cache_entry)) {
+      return cache_entry.Sharers.isElement(requestor);
+    } else {
+      return false;
+    }
+  }
+
+  void addSharer(Addr addr, MachineID requestor, Entry cache_entry) {
+    assert(is_valid(cache_entry));
+    DPRINTF(RubySlicc, "machineID: %s, requestor: %s, address: %#x\n",
+            machineID, requestor, addr);
+    cache_entry.Sharers.add(requestor);
+  }
+
+  State getState(TBE tbe, Entry cache_entry, Addr addr) {
+    if(is_valid(tbe)) {
+      return tbe.TBEState;
+    } else if (is_valid(cache_entry)) {
+      return cache_entry.CacheState;
+    }
+    return State:NP;
+  }
+
+  bool pg_stable(State state) {
+    return state == State:NP || state == State:SS || state == State:M || state == State:MT;
+  }
+
+  void setState(TBE tbe, Entry cache_entry, Addr addr, State state) {
+    // MUST CHANGE
+    if (is_valid(tbe)) {
+      tbe.TBEState := state;
+    }
+
+    if (is_valid(cache_entry)) {
+      cache_entry.CacheState := state;
+    }
+    // Called after the actual successful transition, never on a resource
+    // stall. A forward without a TBE remains admitted through both DATA
+    // and unblock, independent of their arrival order.
+    mlc_gate.coherenceState(addr, pg_stable(state));
+  }
+
+  AccessPermission getAccessPermission(Addr addr) {
+    TBE tbe := TBEs[addr];
+    if(is_valid(tbe)) {
+      DPRINTF(RubySlicc, "%s\n", L2Cache_State_to_permission(tbe.TBEState));
+      return L2Cache_State_to_permission(tbe.TBEState);
+    }
+
+    Entry cache_entry := getCacheEntry(addr);
+    if(is_valid(cache_entry)) {
+      DPRINTF(RubySlicc, "%s\n", L2Cache_State_to_permission(cache_entry.CacheState));
+      return L2Cache_State_to_permission(cache_entry.CacheState);
+    }
+
+    DPRINTF(RubySlicc, "%s\n", AccessPermission:NotPresent);
+    return AccessPermission:NotPresent;
+  }
+
+  void functionalRead(Addr addr, Packet *pkt) {
+    TBE tbe := TBEs[addr];
+    assert(!is_valid(tbe)); // Drain before functional debug operations.
+    Entry entry := getCacheEntry(addr);
+    assert(is_valid(entry));
+    mlc_gate.functionalRead(addr, pkt);
+  }
+
+  int functionalReadPriority() {
+    return 20;
+  }
+
+  int functionalWrite(Addr addr, Packet *pkt) {
+    TBE tbe := TBEs[addr];
+    assert(!is_valid(tbe)); // Drain before functional debug operations.
+    Entry entry := getCacheEntry(addr);
+    if (mlc_gate.functionalControl(pkt) == 1) { return 0; }
+    if (!is_valid(entry)) { return 0; }
+    int written := mlc_gate.functionalWrite(addr, pkt);
+    if (written != 0) { L2cache.deallocate(addr); }
+    return written;
+  }
+
+  void setAccessPermission(Entry cache_entry, Addr addr, State state) {
+    if (is_valid(cache_entry)) {
+      cache_entry.changePermission(L2Cache_State_to_permission(state));
+    }
+  }
+
+  Event L1Cache_request_type_to_event(CoherenceRequestType type, Addr addr,
+                                      MachineID requestor, Entry cache_entry) {
+    if(type == CoherenceRequestType:GETS) {
+      if (mlc_gate.sharedDataDrop() && is_valid(cache_entry) && cache_entry.CacheState == State:SS && !cache_entry.DataPresent) { return Event:Shared_Read; }
+      return Event:L1_GETS;
+    } else if(type == CoherenceRequestType:GET_INSTR) {
+      if (mlc_gate.sharedDataDrop() && is_valid(cache_entry) && cache_entry.CacheState == State:SS && !cache_entry.DataPresent) { return Event:Shared_Read; }
+      return Event:L1_GET_INSTR;
+    } else if (type == CoherenceRequestType:GETX) {
+      if (mlc_gate.sharedDataDrop() && is_valid(cache_entry) && cache_entry.CacheState == State:SS && !cache_entry.DataPresent) { return Event:Shared_Exclusive; }
+      return Event:L1_GETX;
+    } else if (type == CoherenceRequestType:UPGRADE) {
+      if ( is_valid(cache_entry) && cache_entry.Sharers.isElement(requestor) ) {
+        return Event:L1_UPGRADE;
+      } else {
+        if (mlc_gate.sharedDataDrop() && is_valid(cache_entry) && cache_entry.CacheState == State:SS && !cache_entry.DataPresent) { return Event:Shared_Exclusive; }
+        return Event:L1_GETX;
+      }
+    } else if (type == CoherenceRequestType:PUTX) {
+      if (isSharer(addr, requestor, cache_entry)) {
+        return Event:L1_PUTX;
+      } else {
+        return Event:L1_PUTX_old;
+      }
+    } else if (type == CoherenceRequestType:FLUSH) {
+      return Event:Flush;
+    } else if (type == CoherenceRequestType:FLUSH_NP) {
+      return Event:Flush_NP;
+    } else if (type == CoherenceRequestType:FLUSH_DATA) {
+      return Event:Flush_Data;
+    } else {
+      DPRINTF(RubySlicc, "address: %#x, Request Type: %s\n", addr, type);
+      error("Invalid L1 forwarded request type");
+    }
+  }
+
+  int getPendingAcks(TBE tbe) {
+    return tbe.pendingAcks;
+  }
+
+  bool isDirty(Entry cache_entry) {
+    assert(is_valid(cache_entry));
+    return cache_entry.Dirty;
+  }
+
+
+  // No stable Entry contains a DataBlock. Port heads are held until actual
+  // native completion; competing ports cannot change that address meanwhile.
+  bool pg_needsRead(State state, Event event) {
+    if ((state == State:SS || state == State:M) &&
+        (event == Event:L1_GETS || event == Event:L1_GET_INSTR || event == Event:L1_GETX)) {
+      return true;
+    }
+    if ((state == State:SS || state == State:M || state == State:MT) &&
+        (event == Event:L2_Replacement || event == Event:L2_Replacement_clean ||
+         event == Event:MEM_Inv || event == Event:Flush || event == Event:Flush_NP ||
+         event == Event:Flush_Clean || event == Event:Flush_NP_Clean)) {
+      return true;
+    }
+    return false;
+  }
+
+  bool pg_requestReady(Addr addr, Event event, Entry entry, TBE tbe,
+                       DataBlock incoming, bool dirty) {
+    if (!mlc_gate.permits(addr, 1)) { return false; }
+    State state := getState(tbe, entry, addr);
+    if (!mlc_gate.coherenceReady(addr, 1, pg_stable(state))) { return false; }
+    if (state == State:MT_F && event == Event:Flush_Data_Clean) {
+      return mlc_gate.release(addr, 1); // Clean exclusive permission returned.
+    }
+    if (event == Event:Shared_Dirty_Last) { return mlc_gate.write(addr, 1, incoming, true, true); }
+    if ((state == State:MT && event == Event:L1_PUTX && dirty) ||
+        (dirty && (event == Event:Flush || event == Event:Flush_NP || event == Event:Flush_Data))) {
+      return mlc_gate.write(addr, 1, incoming, true, true);
+    }
+    if ((event == Event:Maintain_Local || event == Event:Maintain_Owner || event == Event:Maintain_Shared || event == Event:Maintain_CleanShared) && entry.DataPresent) { return mlc_gate.read(addr, 1); }
+    if (pg_needsRead(state, event) && entry.DataPresent) { return mlc_gate.read(addr, 1); }
+    return true;
+  }
+
+  bool pg_responseReady(Addr addr, Event event, Entry entry, TBE tbe,
+                        DataBlock incoming, bool dirty, bool owner_reply) {
+    if (!mlc_gate.permits(addr, 2)) { return false; }
+    State state := getState(tbe, entry, addr);
+    if (event == Event:Private_Data) {
+      assert(state == State:PR_M || state == State:PR_SS);
+      return mlc_gate.privateReturnWrite(addr, incoming, tbe.Dirty, tbe.Requestor);
+    }
+    if ((state == State:M_I && (event == Event:Mem_Ack || event == Event:Maintain_MemAck)) ||
+        (state == State:I_F && (event == Event:Mem_Ack || event == Event:Ack_all))) {
+      if (state == State:I_F && event == Event:Ack_all) { assert(tbe.MemoryAccepted); }
+      return mlc_gate.release(addr, 2); // Head is actual completed directory responsibility.
+    }
+    if (mlc_gate.sharedDataDrop() && !entry.DataPresent &&
+        (state == State:MT_IIB || state == State:MT_IB || state == State:DS_IIB || state == State:DS_IB) &&
+        (event == Event:WB_Data || event == Event:WB_Data_clean)) { return true; }
+    if ((event == Event:Mem_Data && (state == State:IS || state == State:ISS || state == State:IM)) ||
+        ((event == Event:WB_Data || event == Event:WB_Data_clean) &&
+         (state == State:MT_IIB || state == State:MT_IB))) {
+      if (owner_reply && !dirty && entry.DataPresent) {
+        return mlc_gate.cleanSupply(addr, 2, incoming, entry.Dirty);
+      }
+      return mlc_gate.write(addr, 2, incoming, owner_reply && dirty, entry.Dirty || dirty);
+    }
+    if (pg_needsRead(state, event) && entry.DataPresent) { return mlc_gate.read(addr, 2); }
+    return true;
+  }
+
+  // ** OUT_PORTS **
+
+  out_port(L1RequestL2Network_out, RequestMsg, L1RequestFromL2Cache);
+  out_port(DirRequestL2Network_out, RequestMsg, DirRequestFromL2Cache);
+  out_port(responseL2Network_out, ResponseMsg, responseFromL2Cache);
+
+
+
+  in_port(nativeEscape_in, ResponseMsg, nativeReplies, rank = 5) {
+    if (nativeEscape_in.isReady(clockEdge())) { mlc_gate.pollNativeReturns(); }
+  }
+
+  in_port(nativeMeta_in, NativeCmd, nativeCommands, rank = 4) {
+    if (nativeMeta_in.isReady(clockEdge())) {
+      peek(nativeMeta_in, NativeCmd) {
+        Entry entry := getCacheEntry(in_msg.addr);
+        TBE transient := TBEs[in_msg.addr];
+        if (in_msg.Type == NativeCmdType:Query) {
+          trigger(Event:Native_MetaQuery, in_msg.addr, entry, transient);
+        } else if (in_msg.Type == NativeCmdType:Scan) {
+          if (mlc_gate.scanTag(in_msg.slot)) {
+            Addr scanned := mlc_gate.scanAddress(in_msg.slot);
+            Entry scanned_entry := getCacheEntry(scanned);
+            if (scanned_entry.CacheState == State:SS && !scanned_entry.Dirty) {
+              trigger(Event:Native_SharedCleanFlush, scanned, scanned_entry, TBEs[scanned]);
+            } else { trigger(Event:Native_TagOnlyFlush, scanned, scanned_entry, TBEs[scanned]); }
+          } else {
+            mlc_gate.scanComplete(in_msg.slot, false, in_msg.addr);
+            nativeMeta_in.dequeue(clockEdge());
+          }
+        } else if (in_msg.Type == NativeCmdType:DataAbsent) {
+          trigger(Event:Native_DataAbsent, in_msg.addr, entry, transient);
+        } else if (in_msg.Type == NativeCmdType:Keep) {
+          trigger(Event:Native_KeepTag, in_msg.addr, entry, transient);
+        } else {
+          trigger(Event:Native_DropTag, in_msg.addr, entry, transient);
+        }
+      }
+    }
+  }
+
+  in_port(L1unblockNetwork_in, ResponseMsg, unblockToL2Cache, rank = 3) {
+    if(L1unblockNetwork_in.isReady(clockEdge())) {
+      peek(L1unblockNetwork_in,  ResponseMsg) {
+        Entry cache_entry := getCacheEntry(in_msg.addr);
+        TBE tbe := TBEs[in_msg.addr];
+        DPRINTF(RubySlicc, "Addr: %#x State: %s Sender: %s Type: %s Dest: %s\n",
+                in_msg.addr, getState(tbe, cache_entry, in_msg.addr),
+                in_msg.Sender, in_msg.Type, in_msg.Destination);
+
+        assert(in_msg.Destination.isElement(machineID));
+        if (in_msg.Type == CoherenceResponseType:EXCLUSIVE_UNBLOCK) {
+          if (mlc_gate.permits(in_msg.addr, 3)) { trigger(Event:Exclusive_Unblock, in_msg.addr, cache_entry, tbe); }
+        } else if (in_msg.Type == CoherenceResponseType:UNBLOCK) {
+          if (mlc_gate.permits(in_msg.addr, 3)) { trigger(Event:Unblock, in_msg.addr, cache_entry, tbe); }
+        } else {
+          error("unknown unblock message");
+        }
+      }
+    }
+  }
+
+  // Response  L2 Network - response msg to this particular L2 bank
+
+  in_port(memoryInv_in, ResponseMsg, memoryInvFromDir, rank = 1) {
+    if (memoryInv_in.isReady(clockEdge())) {
+      peek(memoryInv_in, ResponseMsg) {
+        assert(in_msg.Type == CoherenceResponseType:INV);
+        assert(in_msg.Sender == mapAddressToMachine(in_msg.addr, MachineType:Directory));
+        assert(in_msg.Destination.isElement(machineID));
+        Entry entry := getCacheEntry(in_msg.addr);
+        TBE transient := TBEs[in_msg.addr];
+        if (!mlc_gate.nativeFrozen(in_msg.addr) && mlc_gate.permits(in_msg.addr, 4) &&
+            mlc_gate.coherenceReady(in_msg.addr, 4, pg_stable(getState(transient, entry, in_msg.addr)))) {
+          State current := getState(transient, entry, in_msg.addr);
+          if (!pg_needsRead(current, Event:MEM_Inv) || !entry.DataPresent || mlc_gate.read(in_msg.addr, 4)) {
+            if (mlc_gate.sharedDataDrop() && current == State:SS && !entry.DataPresent) {
+              if (entry.Dirty) { trigger(Event:Shared_Retire, in_msg.addr, entry, transient); }
+              else { trigger(Event:Shared_Clean_Retire, in_msg.addr, entry, transient); }
+            } else { trigger(Event:IO_Inv, in_msg.addr, entry, transient); }
+          }
+        }
+      }
+    }
+  }
+
+  in_port(responseL2Network_in, ResponseMsg, responseToL2Cache, rank = 2) {
+    if (responseL2Network_in.isReady(clockEdge())) {
+      peek(responseL2Network_in, ResponseMsg) {
+        // test wether it's from a local L1 or an off chip source
+        assert(in_msg.Destination.isElement(machineID));
+        Entry cache_entry := getCacheEntry(in_msg.addr);
+        TBE tbe := TBEs[in_msg.addr];
+
+        if (!mlc_gate.nativeFrozen(in_msg.addr)) {
+        if(machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache) {
+          if(in_msg.Type == CoherenceResponseType:RETURN_DATA) {
+            assert(is_valid(tbe));
+            assert(in_msg.Sender == tbe.Requestor);
+            if (pg_responseReady(in_msg.addr, Event:Private_Data, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, true)) {
+              trigger(Event:Private_Data, in_msg.addr, cache_entry, tbe);
+            }
+          } else if(in_msg.Type == CoherenceResponseType:DATA) {
+            State collect := getState(tbe, cache_entry, in_msg.addr);
+            if (collect == State:DS_X || collect == State:DS_I) {
+              if (mlc_gate.permits(in_msg.addr, 2)) {
+                if (tbe.pendingAcks == 1) { trigger(Event:Shared_Source_Last, in_msg.addr, cache_entry, tbe); }
+                else { trigger(Event:Shared_Source, in_msg.addr, cache_entry, tbe); }
+              }
+            } else if (in_msg.Dirty) {
+              if (pg_responseReady(in_msg.addr, Event:WB_Data, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:WB_Data, in_msg.addr, cache_entry, tbe); }
+            } else {
+              if (pg_responseReady(in_msg.addr, Event:WB_Data_clean, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:WB_Data_clean, in_msg.addr, cache_entry, tbe); }
+            }
+          } else if (in_msg.Type == CoherenceResponseType:ACK) {
+            State collect := getState(tbe, cache_entry, in_msg.addr);
+            if (collect == State:DS_X || collect == State:DS_I) {
+              if (mlc_gate.permits(in_msg.addr, 2)) {
+                if ((tbe.pendingAcks - in_msg.AckCount) == 0) { trigger(Event:Shared_Ack_Last, in_msg.addr, cache_entry, tbe); }
+                else { trigger(Event:Shared_Ack, in_msg.addr, cache_entry, tbe); }
+              }
+            } else if ((getPendingAcks(tbe) - in_msg.AckCount) == 0) {
+              if (pg_responseReady(in_msg.addr, Event:Ack_all, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:Ack_all, in_msg.addr, cache_entry, tbe); }
+            } else {
+              if (pg_responseReady(in_msg.addr, Event:Ack, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:Ack, in_msg.addr, cache_entry, tbe); }
+            }
+          } else {
+            error("unknown message type");
+          }
+
+        } else { // external message
+          if(in_msg.Type == CoherenceResponseType:MEMORY_DATA) {
+              if (pg_responseReady(in_msg.addr, Event:Mem_Data, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:Mem_Data, in_msg.addr, cache_entry, tbe); }
+          } else if(in_msg.Type == CoherenceResponseType:MEMORY_ACK) {
+              if (is_valid(tbe) && tbe.FlushPending) {
+                if (pg_responseReady(in_msg.addr, Event:Maintain_MemAck, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, false)) { trigger(Event:Maintain_MemAck, in_msg.addr, cache_entry, tbe); }
+              } else {
+              if (pg_responseReady(in_msg.addr, Event:Mem_Ack, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:Mem_Ack, in_msg.addr, cache_entry, tbe); }
+              }
+          } else if(in_msg.Type == CoherenceResponseType:INV) {
+              if (mlc_gate.sharedDataDrop() && getState(tbe, cache_entry, in_msg.addr) == State:SS && !cache_entry.DataPresent) {
+                if (mlc_gate.permits(in_msg.addr, 2)) {
+                  if (cache_entry.Dirty) { trigger(Event:Shared_Retire, in_msg.addr, cache_entry, tbe); }
+                  else { trigger(Event:Shared_Clean_Retire, in_msg.addr, cache_entry, tbe); }
+                }
+              } else if (pg_responseReady(in_msg.addr, Event:MEM_Inv, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty, machineIDToMachineType(in_msg.Sender) == MachineType:L1Cache)) { trigger(Event:MEM_Inv, in_msg.addr, cache_entry, tbe); }
+          } else {
+            error("unknown message type");
+          }
+        }
+        } // Native frozen replies are consumed by the actual retirement poll.
+      }
+    }  // if not ready, do nothing
+  }
+
+  // L1 Request
+  in_port(L1RequestL2Network_in, RequestMsg, L1RequestToL2Cache, rank = 0) {
+    if(L1RequestL2Network_in.isReady(clockEdge())) {
+      peek(L1RequestL2Network_in,  RequestMsg) {
+        Entry cache_entry := getCacheEntry(in_msg.addr);
+        TBE tbe := TBEs[in_msg.addr];
+
+        DPRINTF(RubySlicc, "Addr: %#x State: %s Req: %s Type: %s Dest: %s\n",
+                in_msg.addr, getState(tbe, cache_entry, in_msg.addr),
+                in_msg.Requestor, in_msg.Type, in_msg.Destination);
+
+        assert(machineIDToMachineType(in_msg.Requestor) == MachineType:L1Cache);
+        assert(in_msg.Destination.isElement(machineID));
+        mlc_gate.observeRequest(in_msg.addr);
+        if (mlc_gate.readReuseReady(in_msg.addr) &&
+            mlc_gate.coherenceReady(in_msg.addr, 1, pg_stable(getState(tbe, cache_entry, in_msg.addr)))) {
+        if (in_msg.Type == CoherenceRequestType:PUTS ||
+            (mlc_gate.sharedDataDrop() && in_msg.Type == CoherenceRequestType:PUTX &&
+             is_valid(cache_entry) && cache_entry.CacheState == State:SS)) {
+          assert(mlc_gate.privateResponsibility());
+          if (mlc_gate.permits(in_msg.addr, 1)) {
+            State current := getState(tbe, cache_entry, in_msg.addr);
+            if (current == State:SS && cache_entry.Sharers.isElement(in_msg.Requestor)) {
+              bool last := cache_entry.Sharers.count() == 1;
+              if (mlc_gate.sharedDataDrop() && last && !cache_entry.DataPresent &&
+                  in_msg.Type == CoherenceRequestType:PUTX && in_msg.Dirty) {
+                assert(in_msg.MessageSize == MessageSizeType:Writeback_Data);
+                if (pg_requestReady(in_msg.addr, Event:Shared_Dirty_Last, cache_entry, tbe, in_msg.DataBlk, true)) { trigger(Event:Shared_Dirty_Last, in_msg.addr, cache_entry, tbe); }
+              } else if (mlc_gate.privateDataRequired(in_msg.addr, cache_entry.DataPresent || (mlc_gate.sharedDataDrop() && !last)) || (in_msg.Dirty && !cache_entry.Dirty)) {
+                if (cache_entry.Sharers.count() == 1) { trigger(Event:Shared_Last_Data, in_msg.addr, cache_entry, tbe); }
+                else { trigger(Event:Shared_Return_Data, in_msg.addr, cache_entry, tbe); }
+              } else {
+                if (cache_entry.Sharers.count() == 1) { trigger(Event:Shared_Last, in_msg.addr, cache_entry, tbe); }
+                else { trigger(Event:Shared_Return, in_msg.addr, cache_entry, tbe); }
+              }
+            } else if (current == State:NP || current == State:M || current == State:MT || current == State:SS) {
+              trigger(Event:Shared_Old, in_msg.addr, cache_entry, tbe);
+            } else {
+              trigger(Event:Shared_Wait, in_msg.addr, cache_entry, tbe);
+            }
+          }
+        } else if (in_msg.Type == CoherenceRequestType:PUTX && !in_msg.Dirty &&
+                   getState(tbe, cache_entry, in_msg.addr) == State:MT &&
+                   cache_entry.Exclusive == in_msg.Requestor && cache_entry.Sharers.isElement(in_msg.Requestor) &&
+                   mlc_gate.privateDataRequired(in_msg.addr, cache_entry.DataPresent)) {
+          if (mlc_gate.permits(in_msg.addr, 1)) { trigger(Event:Private_Clean_Data, in_msg.addr, cache_entry, tbe); }
+        } else if (in_msg.Type == CoherenceRequestType:FLUSH) {
+          if (in_msg.Dirty || (is_valid(cache_entry) && cache_entry.Dirty)) {
+            if (pg_requestReady(in_msg.addr, Event:Flush, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty)) { trigger(Event:Flush, in_msg.addr, cache_entry, tbe); }
+          } else {
+            if (pg_requestReady(in_msg.addr, Event:Flush_Clean, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty)) { trigger(Event:Flush_Clean, in_msg.addr, cache_entry, tbe); }
+          }
+        } else if (in_msg.Type == CoherenceRequestType:FLUSH_NP) {
+          if (mlc_gate.permits(in_msg.addr, 1)) {
+            State current := getState(tbe, cache_entry, in_msg.addr);
+            if (current == State:NP) { trigger(Event:Maintain_NP, in_msg.addr, cache_entry, tbe); }
+            else if (current == State:MT) {
+              if (pg_requestReady(in_msg.addr, Event:Maintain_Owner, cache_entry, tbe, in_msg.DataBlk, false)) { trigger(Event:Maintain_Owner, in_msg.addr, cache_entry, tbe); }
+            } else if (current == State:M) {
+              if (pg_requestReady(in_msg.addr, Event:Maintain_Local, cache_entry, tbe, in_msg.DataBlk, false)) { trigger(Event:Maintain_Local, in_msg.addr, cache_entry, tbe); }
+            } else if (current == State:SS) {
+              if (!cache_entry.Dirty) {
+                if (pg_requestReady(in_msg.addr, Event:Maintain_CleanShared, cache_entry, tbe, in_msg.DataBlk, false)) { trigger(Event:Maintain_CleanShared, in_msg.addr, cache_entry, tbe); }
+              } else if (!cache_entry.DataPresent) { trigger(Event:Maintain_AbsentShared, in_msg.addr, cache_entry, tbe); }
+              else if (pg_requestReady(in_msg.addr, Event:Maintain_Shared, cache_entry, tbe, in_msg.DataBlk, false)) { trigger(Event:Maintain_Shared, in_msg.addr, cache_entry, tbe); }
+            } else { trigger(Event:Maintain_Wait, in_msg.addr, cache_entry, tbe); }
+          }
+        } else if (in_msg.Type == CoherenceRequestType:FLUSH_DATA) {
+          if (in_msg.Dirty || cache_entry.Dirty) {// must be valid because asked for data
+            if (pg_requestReady(in_msg.addr, Event:Flush_Data, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty)) { trigger(Event:Flush_Data, in_msg.addr, cache_entry, tbe); }
+          } else {
+            if (pg_requestReady(in_msg.addr, Event:Flush_Data_Clean, cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty)) { trigger(Event:Flush_Data_Clean, in_msg.addr, cache_entry, tbe); }
+          }
+        } else if (is_valid(cache_entry)) {
+          // The L2 contains the block, so proceeded with handling the request
+          if (pg_requestReady(in_msg.addr, L1Cache_request_type_to_event(in_msg.Type, in_msg.addr,
+                                                in_msg.Requestor, cache_entry), cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty)) { trigger(L1Cache_request_type_to_event(in_msg.Type, in_msg.addr,
+                                                in_msg.Requestor, cache_entry),
+                  in_msg.addr, cache_entry, tbe); }
+        } else {
+          if (L2cache.cacheAvail(in_msg.addr) && !mlc_gate.hasCandidate(in_msg.addr)) {
+            // L2 does't have the line, but we have space for it in the L2
+            if (pg_requestReady(in_msg.addr, L1Cache_request_type_to_event(in_msg.Type, in_msg.addr,
+                                                  in_msg.Requestor, cache_entry), cache_entry, tbe, in_msg.DataBlk, in_msg.Dirty)) { trigger(L1Cache_request_type_to_event(in_msg.Type, in_msg.addr,
+                                                  in_msg.Requestor, cache_entry),
+                    in_msg.addr, cache_entry, tbe); }
+          } else {
+            // No room in the L2, so we need to make room before handling the request
+            if (!mlc_gate.hasCandidate(in_msg.addr)) {
+              mlc_gate.pinCandidate(in_msg.addr, L2cache.cacheProbe(in_msg.addr));
+            }
+            Addr victim := mlc_gate.candidate(in_msg.addr);
+            Entry L2cache_entry := getCacheEntry(victim);
+            if (mlc_gate.sharedDataDrop() && L2cache_entry.CacheState == State:SS && !L2cache_entry.DataPresent) {
+              if (mlc_gate.permits(victim, 1)) {
+                if (L2cache_entry.Dirty) { trigger(Event:Shared_Retire, victim, L2cache_entry, TBEs[victim]); }
+                else { trigger(Event:Shared_Clean_Retire, victim, L2cache_entry, TBEs[victim]); }
+              }
+            } else if (isDirty(L2cache_entry)) {
+              if (pg_requestReady(victim, Event:L2_Replacement, L2cache_entry, TBEs[victim], in_msg.DataBlk, in_msg.Dirty)) { trigger(Event:L2_Replacement, victim, L2cache_entry, TBEs[victim]); }
+            } else {
+              if (pg_requestReady(victim, Event:L2_Replacement_clean, L2cache_entry, TBEs[victim], in_msg.DataBlk, in_msg.Dirty)) { trigger(Event:L2_Replacement_clean,
+                      victim, L2cache_entry, TBEs[victim]); }
+            }
+          }
+        }
+        }
+      }
+    }
+  }
+
+
+  // ACTIONS
+
+  action(a_issueFetchToMemory, "a", desc="fetch data from memory") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(DirRequestL2Network_out, RequestMsg, l2_request_latency) {
+        out_msg.addr := address;
+        out_msg.Type := CoherenceRequestType:GETS;
+        out_msg.Requestor := machineID;
+        out_msg.Destination.add(mapAddressToMachine(address, MachineType:Directory));
+        out_msg.MessageSize := MessageSizeType:Control;
+        out_msg.AccessMode := in_msg.AccessMode;
+        out_msg.Prefetch := in_msg.Prefetch;
+      }
+    }
+  }
+
+  action(b_forwardRequestToExclusive, "b", desc="Forward request to the exclusive L1") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := in_msg.Type;
+        out_msg.Requestor := in_msg.Requestor;
+        out_msg.Destination.add(cache_entry.Exclusive);
+        out_msg.MessageSize := MessageSizeType:Request_Control;
+      }
+    }
+  }
+
+  action(c_exclusiveReplacement, "c", desc="Send data to memory") {
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      assert(is_valid(cache_entry));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:MEMORY_DATA;
+      out_msg.Sender := machineID;
+      out_msg.Destination.add(mapAddressToMachine(address, MachineType:Directory));
+      out_msg.DataBlk := mlc_gate.data(address);
+      out_msg.Dirty := cache_entry.Dirty;
+      out_msg.MessageSize := MessageSizeType:Response_Data;
+    }
+  }
+
+  action(c_exclusiveCleanReplacement, "cc", desc="Send ack to memory for clean replacement") {
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:ACK;
+      out_msg.Sender := machineID;
+      out_msg.Destination.add(mapAddressToMachine(address, MachineType:Directory));
+      out_msg.MessageSize := MessageSizeType:Response_Control;
+    }
+  }
+
+  action(ct_exclusiveReplacementFromTBE, "ct", desc="Send data to memory") {
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      assert(is_valid(tbe));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:MEMORY_DATA;
+      out_msg.Sender := machineID;
+      out_msg.Destination.add(mapAddressToMachine(address, MachineType:Directory));
+      assert(tbe.DataValid);
+      out_msg.DataBlk := tbe.DataBlk;
+      out_msg.Dirty := tbe.Dirty;
+      if (!cache_entry.DataPresent) {
+        mlc_gate.privateDataNote(11, address, machineID, tbe.Dirty, tbe.DataBlk);
+      }
+      out_msg.MessageSize := MessageSizeType:Response_Data;
+    }
+  }
+
+  action(d_sendDataToRequestor, "d", desc="Send data from cache to reqeustor") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:DATA;
+        out_msg.Sender := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.DataBlk := mlc_gate.data(address);
+        out_msg.MessageSize := MessageSizeType:Response_Data;
+
+        out_msg.AckCount := 0 - cache_entry.Sharers.count();
+        if (cache_entry.Sharers.isElement(in_msg.Requestor)) {
+          out_msg.AckCount := out_msg.AckCount + 1;
+        }
+      }
+    }
+  }
+
+  action(dd_sendExclusiveDataToRequestor, "dd", desc="Send data from cache to reqeustor") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:DATA_EXCLUSIVE;
+        out_msg.Sender := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.DataBlk := mlc_gate.data(address);
+        out_msg.MessageSize := MessageSizeType:Response_Data;
+
+        out_msg.AckCount := 0 - cache_entry.Sharers.count();
+        if (cache_entry.Sharers.isElement(in_msg.Requestor)) {
+          out_msg.AckCount := out_msg.AckCount + 1;
+        }
+      }
+    }
+  }
+
+  action(ds_sendSharedDataToRequestor, "ds", desc="Send data from cache to reqeustor") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:DATA;
+        out_msg.Sender := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.DataBlk := mlc_gate.data(address);
+        out_msg.MessageSize := MessageSizeType:Response_Data;
+        out_msg.AckCount := 0;
+      }
+    }
+  }
+
+  action(e_sendDataToGetSRequestors, "e", desc="Send data from cache to all GetS IDs") {
+    assert(is_valid(tbe));
+    assert(tbe.L1_GetS_IDs.count() > 0);
+    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
+      assert(is_valid(cache_entry));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:DATA;
+      out_msg.Sender := machineID;
+      out_msg.Destination := tbe.L1_GetS_IDs;  // internal nodes
+      out_msg.DataBlk := mlc_gate.data(address);
+      out_msg.MessageSize := MessageSizeType:Response_Data;
+    }
+  }
+
+  action(ex_sendExclusiveDataToGetSRequestors, "ex", desc="Send data from cache to all GetS IDs") {
+    assert(is_valid(tbe));
+    assert(tbe.L1_GetS_IDs.count() == 1);
+    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
+      assert(is_valid(cache_entry));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:DATA_EXCLUSIVE;
+      out_msg.Sender := machineID;
+      out_msg.Destination := tbe.L1_GetS_IDs;  // internal nodes
+      out_msg.DataBlk := mlc_gate.data(address);
+      out_msg.MessageSize := MessageSizeType:Response_Data;
+    }
+  }
+
+  action(ee_sendDataToGetXRequestor, "ee", desc="Send data from cache to GetX ID") {
+    enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
+      assert(is_valid(tbe));
+      assert(is_valid(cache_entry));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:DATA;
+      out_msg.Sender := machineID;
+      out_msg.Destination.add(tbe.L1_GetX_ID);
+      DPRINTF(RubySlicc, "%s\n", out_msg.Destination);
+      out_msg.DataBlk := mlc_gate.data(address);
+      DPRINTF(RubySlicc, "Address: %#x, Destination: %s, DataBlock: %s\n",
+              out_msg.addr, out_msg.Destination, out_msg.DataBlk);
+      out_msg.MessageSize := MessageSizeType:Response_Data;
+    }
+  }
+
+  action(f_sendInvToSharers, "f", desc="invalidate sharers for L2 replacement") {
+    enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+      assert(is_valid(cache_entry));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceRequestType:INV;
+      if (!cache_entry.DataPresent && !(mlc_gate.sharedDataDrop() && cache_entry.CacheState == State:SS && !cache_entry.Dirty)) {
+        assert(cache_entry.Sharers.count() == 1);
+        out_msg.Type := CoherenceRequestType:DATA_INV;
+        mlc_gate.privateNote(9, address, cache_entry.Exclusive, false, cache_entry.Dirty, -1);
+      }
+      out_msg.Requestor := machineID;
+      out_msg.Destination := cache_entry.Sharers;
+      out_msg.MessageSize := MessageSizeType:Request_Control;
+    }
+  }
+
+  action(fw_sendFwdInvToSharers, "fw", desc="invalidate sharers for request") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceRequestType:INV;
+        out_msg.Requestor := in_msg.Requestor;
+        out_msg.Destination := cache_entry.Sharers;
+        out_msg.MessageSize := MessageSizeType:Request_Control;
+      }
+    }
+  }
+
+  action(fwm_sendFwdInvToSharersMinusRequestor, "fwm", desc="invalidate sharers for request, requestor is sharer") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceRequestType:INV;
+        out_msg.Requestor := in_msg.Requestor;
+        out_msg.Destination := cache_entry.Sharers;
+        out_msg.Destination.remove(in_msg.Requestor);
+        out_msg.MessageSize := MessageSizeType:Request_Control;
+      }
+    }
+  }
+
+  // OTHER ACTIONS
+  action(pp_recordMissCause, "pm", desc="Preserve actual first L2 miss provenance in finite TBE") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(tbe));
+      tbe.PactPC := in_msg.PactPC;
+      tbe.PactPCValid := in_msg.PactPCValid;
+      tbe.PactOrigin := in_msg.PactOrigin;
+      tbe.PactAccessID := in_msg.PactAccessID;
+      mlc_gate.markMissCause(address);
+    }
+  }
+  action(pp_observeFillCause, "pf", desc="Observe real memory fill with its original miss provenance") {
+    assert(is_valid(tbe));
+    mlc_gate.observeFillCause(address, tbe.PactAccessID, tbe.PactOrigin, tbe.PactPCValid, tbe.PactPC);
+  }
+  action(i_allocateTBE, "i", desc="Allocate TBE for request") {
+    check_allocate(TBEs);
+    assert(is_valid(cache_entry));
+    TBEs.allocate(address);
+    set_tbe(TBEs[address]);
+    tbe.L1_GetS_IDs.clear();
+    if (mlc_gate.ready(address)) {
+      tbe.DataBlk := mlc_gate.data(address);
+      tbe.DataValid := true;
+    } else {
+      tbe.DataValid := false; // New NP tag has no physical image yet.
+    }
+    tbe.Dirty := cache_entry.Dirty;
+    tbe.pendingAcks := cache_entry.Sharers.count();
+  }
+
+  action(s_deallocateTBE, "s", desc="Deallocate external TBE") {
+    TBEs.deallocate(address);
+    unset_tbe();
+  }
+
+  action(jj_popL1RequestQueue, "\j", desc="Pop incoming L1 request queue") {
+    mlc_gate.consumeRequest(address);
+    Tick delay := L1RequestL2Network_in.dequeue(clockEdge());
+    profileMsgDelay(0, ticksToCycles(delay));
+  }
+
+  action(k_popUnblockQueue, "k", desc="Pop incoming unblock queue") {
+    mlc_gate.observeResponse(address, 3);
+    Tick delay := L1unblockNetwork_in.dequeue(clockEdge());
+    profileMsgDelay(0, ticksToCycles(delay));
+  }
+
+  action(o_popIncomingResponseQueue, "o", desc="Pop Incoming Response queue") {
+    mlc_gate.observeResponse(address, 2);
+    Tick delay := responseL2Network_in.dequeue(clockEdge());
+    profileMsgDelay(1, ticksToCycles(delay));
+  }
+
+  action(m_writeDataToCache, "m", desc="Commit actual response DATA or retain actual private sharing") {
+    peek(responseL2Network_in, ResponseMsg) {
+      assert(is_valid(cache_entry));
+      if (mlc_gate.sharedDataDrop() && !cache_entry.DataPresent &&
+          (cache_entry.CacheState == State:MT_IIB || cache_entry.CacheState == State:MT_IB ||
+           cache_entry.CacheState == State:DS_IIB || cache_entry.CacheState == State:DS_IB)) {
+        assert(in_msg.Sender == cache_entry.Exclusive);
+        mlc_gate.retainShared(address, in_msg.Sender, cache_entry.Dirty || in_msg.Dirty, in_msg.DataBlk);
+      } else {
+        assert(mlc_gate.ready(address));
+        if (!cache_entry.DataPresent &&
+            (cache_entry.CacheState == State:MT_IIB || cache_entry.CacheState == State:MT_IB)) {
+          mlc_gate.privateDataNote(10, address, in_msg.Sender, cache_entry.Dirty || in_msg.Dirty, in_msg.DataBlk);
+        }
+        cache_entry.DataPresent := true;
+      }
+      cache_entry.Dirty := cache_entry.Dirty || in_msg.Dirty;
+    }
+  }
+
+  action(mr_writeDataToCacheFromRequest, "mr", desc="Write data from response queue to cache") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(cache_entry));
+      if (in_msg.Dirty) {
+        assert(mlc_gate.ready(address)); // Actual program or qualifying canonical completion.
+        if (!cache_entry.DataPresent) {
+          mlc_gate.privateDataNote(10, address, in_msg.Requestor, true, in_msg.DataBlk);
+        }
+        cache_entry.DataPresent := true;
+        cache_entry.Dirty := in_msg.Dirty;
+      }
+    }
+  }
+
+  action(q_updateAck, "q", desc="update pending ack count") {
+    peek(responseL2Network_in, ResponseMsg) {
+      assert(is_valid(tbe));
+      if (!(mlc_gate.sharedDataDrop() && !cache_entry.DataPresent && cache_entry.CacheState == State:I_I)) {
+        tbe.pendingAcks := tbe.pendingAcks - in_msg.AckCount;
+      }
+      APPEND_TRANSITION_COMMENT(in_msg.AckCount);
+      APPEND_TRANSITION_COMMENT(" p: ");
+      APPEND_TRANSITION_COMMENT(tbe.pendingAcks);
+    }
+  }
+
+  action(qq_writeDataToTBE, "\qq", desc="Write data from response queue to TBE") {
+    peek(responseL2Network_in, ResponseMsg) {
+      assert(is_valid(tbe));
+      if (!cache_entry.DataPresent) {
+        assert(in_msg.Sender == cache_entry.Exclusive);
+        mlc_gate.privateDataNote(9, address, in_msg.Sender, tbe.Dirty || in_msg.Dirty, in_msg.DataBlk);
+      }
+      tbe.DataBlk := in_msg.DataBlk;
+      tbe.DataValid := true;
+      tbe.Dirty := tbe.Dirty || in_msg.Dirty;
+    }
+  }
+
+  action(ss_recordGetSL1ID, "\s", desc="Record L1 GetS for load response") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(tbe));
+      tbe.L1_GetS_IDs.add(in_msg.Requestor);
+    }
+  }
+
+  action(xx_recordGetXL1ID, "\x", desc="Record L1 GetX for store response") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(tbe));
+      tbe.L1_GetX_ID := in_msg.Requestor;
+    }
+  }
+
+  action(set_setMRU, "\set", desc="set the MRU entry") {
+    L2cache.setMRU(address);
+  }
+
+  action(qq_allocateL2CacheBlock, "\q", desc="Set L2 cache tag equal to tag of block B.") {
+    if (is_invalid(cache_entry)) {
+      set_cache_entry(L2cache.allocate(address, new Entry));
+    }
+  }
+
+  action(rr_deallocateL2CacheBlock, "\r", desc="Deallocate L2 cache block.  Sets the cache to not present, allowing a replacement in parallel with a fetch.") {
+    assert(mlc_gate.released(address));
+    if (!cache_entry.DataPresent) {
+      peek(responseL2Network_in, ResponseMsg) {
+        mlc_gate.privateNote(10, address, in_msg.Sender, false, false, -1);
+      }
+    }
+    L2cache.deallocate(address);
+    unset_cache_entry();
+  }
+
+  action(t_sendWBAck, "t", desc="Send writeback ACK") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:WB_ACK;
+        out_msg.Sender := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.MessageSize := MessageSizeType:Response_Control;
+        int remaining := -1;
+        if (is_valid(cache_entry)) { remaining := cache_entry.Sharers.count(); }
+        mlc_gate.privateNote(3, address, in_msg.Requestor, in_msg.Type == CoherenceRequestType:PUTS, in_msg.Dirty, remaining);
+      }
+    }
+  }
+
+  action(ts_sendInvAckToUpgrader, "ts", desc="Send ACK to upgrader") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:ACK;
+        out_msg.Sender := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.MessageSize := MessageSizeType:Response_Control;
+        // upgrader doesn't get ack from itself, hence the + 1
+        out_msg.AckCount := 0 - cache_entry.Sharers.count() + 1;
+      }
+    }
+  }
+
+  action(f_sendFlushAckToL1, "fsf", desc="send flush ack to L1") {
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:FLUSH_ACK;
+      out_msg.Sender := machineID;
+      if (is_valid(tbe)) {
+        out_msg.Destination.add(tbe.Requestor);
+      } else {
+        peek(L1RequestL2Network_in, RequestMsg) {
+          out_msg.Destination.add(in_msg.Requestor);
+        }
+      }
+      out_msg.MessageSize := MessageSizeType:Control;
+    }
+  }
+
+  action(f_sendFlushNotNeededAckToL1, "fsfn", desc="send flush ack to L1 when flush not needed") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:FLUSH_ACK;
+      out_msg.Sender := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.MessageSize := MessageSizeType:Control;
+        mlc_gate.maintenanceNote(12, address, in_msg.Requestor, 0);
+        mlc_gate.maintenanceNote(13, address, in_msg.Requestor, 0);
+      }
+    }
+  }
+
+  action(f_flushGetDataFromOwner, "fgd", desc="get data from owner before flush") {
+    enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+      assert(is_valid(cache_entry));
+      out_msg.addr := address;
+      out_msg.Type := CoherenceRequestType:FLUSH_DATA;
+      out_msg.Requestor := machineID;
+      out_msg.Destination.add(cache_entry.Exclusive);
+      out_msg.MessageSize := MessageSizeType:Control;
+    }
+  }
+
+  action(t_setTbeRequestor, "tst", desc="set TBE requestor from l1 cache") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      tbe.Requestor := in_msg.Requestor;
+    }
+  }
+
+  action(c_exclusiveFlushReplacement, "cef", desc="Send flushed data to memory") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceResponseType:MEMORY_DATA;
+        out_msg.Sender := machineID;
+        out_msg.Destination.add(mapAddressToMachine(address, MachineType:Directory));
+        out_msg.DataBlk := mlc_gate.data(address);
+        out_msg.Dirty := cache_entry.Dirty;
+        if (in_msg.Dirty) {
+          out_msg.DataBlk := mlc_gate.data(address);
+          out_msg.Dirty := in_msg.Dirty;
+        }
+        out_msg.MessageSize := MessageSizeType:Response_Data;
+      }
+    }
+  }
+
+  action(fwn_sendInvToSharersMinusRequestorFlush, "fwn", desc="invalidate sharers for L2 replacement, requestor is sharer") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        assert(is_valid(cache_entry));
+        out_msg.addr := address;
+        out_msg.Type := CoherenceRequestType:INV;
+        out_msg.Requestor := machineID;
+        out_msg.Destination := cache_entry.Sharers;
+        out_msg.Destination.remove(in_msg.Requestor);
+        out_msg.MessageSize := MessageSizeType:Request_Control;
+        tbe.pendingAcks := out_msg.Destination.count();
+      }
+    }
+  }
+
+  action(uu_profileMiss, "\um", desc="Profile the demand miss") {
+    L2cache.profileDemandMiss();
+  }
+
+  action(uu_profileHit, "\uh", desc="Profile the demand hit") {
+    L2cache.profileDemandHit();
+  }
+
+  action(nn_addSharer, "\n", desc="Add L1 sharer to list") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(cache_entry));
+      addSharer(address, in_msg.Requestor, cache_entry);
+      APPEND_TRANSITION_COMMENT( cache_entry.Sharers );
+    }
+  }
+
+  action(nnu_addSharerFromUnblock, "\nu", desc="Add L1 sharer to list") {
+    peek(L1unblockNetwork_in, ResponseMsg) {
+      assert(is_valid(cache_entry));
+      addSharer(address, in_msg.Sender, cache_entry);
+      if (mlc_gate.sharedDataDrop() && !cache_entry.DataPresent) { mlc_gate.sharedNote(13, address, in_msg.Sender, cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty); }
+    }
+  }
+
+  action(kk_removeRequestSharer, "\k", desc="Remove L1 Request sharer from list") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(cache_entry));
+      cache_entry.Sharers.remove(in_msg.Requestor);
+      if (mlc_gate.sharedDataDrop()) {
+        cache_entry.Dirty := cache_entry.Dirty || in_msg.Dirty;
+        mlc_gate.sharedNote(9, address, in_msg.Requestor, cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty);
+      }
+      if (in_msg.Type == CoherenceRequestType:PUTS) {
+        mlc_gate.privateNote(4, address, in_msg.Requestor, true, in_msg.Dirty, cache_entry.Sharers.count());
+      }
+    }
+  }
+
+  action(ll_clearSharers, "\l", desc="Remove all L1 sharers from list") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(cache_entry));
+      cache_entry.Sharers.clear();
+    }
+  }
+
+  action(mm_markExclusive, "\m", desc="set the exclusive owner") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(is_valid(cache_entry));
+      cache_entry.Sharers.clear();
+      cache_entry.Exclusive := in_msg.Requestor;
+      addSharer(address, in_msg.Requestor, cache_entry);
+    }
+  }
+
+  action(mmu_markExclusiveFromUnblock, "\mu", desc="set the exclusive owner") {
+    peek(L1unblockNetwork_in, ResponseMsg) {
+      assert(is_valid(cache_entry));
+      cache_entry.Sharers.clear();
+      cache_entry.Exclusive := in_msg.Sender;
+      if (mlc_gate.sharedDataDrop() && !cache_entry.DataPresent) { mlc_gate.sharedNote(12, address, in_msg.Sender, cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty); }
+      addSharer(address, in_msg.Sender, cache_entry);
+      if (mlc_gate.sharedDataDrop() && !cache_entry.DataPresent) { mlc_gate.sharedNote(13, address, in_msg.Sender, cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty); }
+    }
+  }
+
+  action(zz_stallAndWaitL1RequestQueue, "zz", desc="recycle L1 request queue") {
+    stall_and_wait(L1RequestL2Network_in, address);
+  }
+
+  action(zn_recycleResponseNetwork, "zn", desc="recycle memory request") {
+    responseL2Network_in.recycle(clockEdge(), cyclesToTicks(recycle_latency));
+  }
+
+  action(kd_wakeUpDependents, "kd", desc="wake-up dependents") {
+    wakeUpBuffers(address);
+  }
+
+  //*****************************************************
+  // TRANSITIONS
+  //*****************************************************
+
+
+  //===============================================
+  // BASE STATE - I
+
+
+  action(pg_consumeNative, "pgc", desc="Retire only an actually completed native frame") {
+    mlc_gate.consume(address);
+    mlc_gate.invalidateQueries(address);
+  }
+  action(pg_recordMemoryAck, "pga", desc="Remember directory handoff during flush") {
+    peek(responseL2Network_in, ResponseMsg) {
+      if (in_msg.Type == CoherenceResponseType:MEMORY_ACK) { tbe.MemoryAccepted := true; }
+    }
+  }
+
+
+  action(pg_replyMetadata, "pgmd", desc="Return only actual current SLICC owner/sharer state") {
+    peek(nativeMeta_in, NativeCmd) {
+      if (is_valid(cache_entry)) {
+        State current := getState(tbe, cache_entry, address);
+        bool usable := is_invalid(tbe) &&
+            (current == State:M || current == State:SS || current == State:MT) && !mlc_gate.dataBusy(address);
+        mlc_gate.replyMeta(address, in_msg.slot, in_msg.token, usable, cache_entry.Dirty,
+            current == State:MT, cache_entry.Sharers, cache_entry.Exclusive);
+      } else {
+        mlc_gate.replyMissing(address, in_msg.slot, in_msg.token);
+      }
+    }
+  }
+  action(pg_removeNativeTag, "pgrm", desc="Actual metadata removal, not a shadow notification") {
+    peek(nativeMeta_in, NativeCmd) {
+      assert(is_valid(cache_entry)); assert(is_invalid(tbe));
+      assert(mlc_gate.canDrop(address, in_msg.slot, in_msg.token));
+      L2cache.deallocate(address); unset_cache_entry();
+      mlc_gate.tagDropped(address, in_msg.slot, in_msg.token);
+      wakeUpAllBuffers(address);
+    }
+  }
+  action(pg_keepNativeTag, "pgkp", desc="Latest retained data is physically committed; keep directory ownership") {
+    peek(nativeMeta_in, NativeCmd) {
+      assert(is_valid(cache_entry)); assert(is_invalid(tbe));
+      assert(mlc_gate.canKeep(address, in_msg.slot, in_msg.token));
+      cache_entry.DataPresent := true;
+      cache_entry.Dirty := mlc_gate.keptDirty(address, in_msg.slot, in_msg.token);
+      cache_entry.Sharers.clear();
+      mlc_gate.tagKept(address, in_msg.slot, in_msg.token);
+      wakeUpAllBuffers(address);
+    }
+  }
+  action(pg_popNativeCommand, "pgpop", desc="Consume actual finite internal command") {
+    nativeMeta_in.dequeue(clockEdge());
+  }
+
+
+  action(io_popMemoryInv, "iopop", desc="Consume a real directory invalidation") {
+    Tick delay := memoryInv_in.dequeue(clockEdge());
+    profileMsgDelay(4, ticksToCycles(delay));
+  }
+  action(io_recycleMemoryInv, "iorecycle", desc="Retry in the same finite invalidation queue") {
+    memoryInv_in.recycle(clockEdge(), cyclesToTicks(recycle_latency));
+  }
+  action(io_stallMemoryInv, "iostall", desc="Wait on metadata with charged queue capacity") {
+    stall_and_wait(memoryInv_in, address);
+  }
+
+  // Transitions from I (Idle)
+  action(pr_requestPrivateData, "prreq", desc="Hold finite return identity and request real private TBE bytes") {
+    check_allocate(TBEs);
+    assert(is_valid(cache_entry));
+    assert(!is_valid(tbe));
+    TBEs.allocate(address);
+    set_tbe(TBEs[address]);
+    peek(L1RequestL2Network_in, RequestMsg) {
+      tbe.Requestor := in_msg.Requestor;
+      tbe.Dirty := cache_entry.Dirty || in_msg.Dirty;
+      tbe.ReturnShared := in_msg.Type == CoherenceRequestType:PUTS;
+      if (mlc_gate.sharedDataDrop() && !cache_entry.DataPresent && cache_entry.CacheState == State:SS) {
+        mlc_gate.sharedNote(10, address, in_msg.Requestor, cache_entry.Sharers, cache_entry.Sharers.count(), tbe.Dirty);
+      }
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        out_msg.addr := address;
+        out_msg.Type := CoherenceRequestType:RETURN_DATA;
+        out_msg.Requestor := machineID;
+        out_msg.Destination.add(in_msg.Requestor);
+        out_msg.MessageSize := MessageSizeType:Control;
+        mlc_gate.privateNote(5, address, in_msg.Requestor, tbe.ReturnShared, in_msg.Dirty, cache_entry.Sharers.count());
+      }
+    }
+  }
+  action(pr_commitPrivateData, "prcommit", desc="Commit sticky dirty metadata only after real native programming") {
+    assert(is_valid(tbe));
+    assert(is_valid(cache_entry));
+    peek(responseL2Network_in, ResponseMsg) {
+      assert(in_msg.Sender == tbe.Requestor);
+      assert(mlc_gate.ready(address));
+      mlc_gate.privateDataNote(7, address, in_msg.Sender, in_msg.Dirty, in_msg.DataBlk);
+      if (!cache_entry.DataPresent) {
+        mlc_gate.privateDataNote(10, address, in_msg.Sender, tbe.Dirty || in_msg.Dirty, in_msg.DataBlk);
+      }
+      cache_entry.DataPresent := true;
+      cache_entry.Dirty := tbe.Dirty || in_msg.Dirty;
+      cache_entry.Sharers.remove(in_msg.Sender);
+      if (mlc_gate.sharedDataDrop()) { mlc_gate.sharedNote(11, address, in_msg.Sender, cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty); }
+      if (tbe.ReturnShared) {
+        mlc_gate.privateNote(4, address, in_msg.Sender, true, in_msg.Dirty, cache_entry.Sharers.count());
+      }
+    }
+  }
+  action(pr_sendDataAck, "prack", desc="ACK real held return only after payload and native commit") {
+    assert(is_valid(tbe));
+    peek(responseL2Network_in, ResponseMsg) {
+      enqueue(responseL2Network_out, ResponseMsg, to_l1_latency) {
+      out_msg.addr := address;
+      out_msg.Type := CoherenceResponseType:WB_ACK;
+      out_msg.Sender := machineID;
+      out_msg.Destination.add(tbe.Requestor);
+      out_msg.MessageSize := MessageSizeType:Response_Control;
+      mlc_gate.privateNote(8, address, tbe.Requestor, tbe.ReturnShared, in_msg.Dirty, cache_entry.Sharers.count());
+      }
+    }
+  }
+  action(pg_captureMissingVictim, "pgcm", desc="Capture real clean owner bytes when native image is absent") {
+    if (!tbe.DataValid) {
+      peek(responseL2Network_in, ResponseMsg) {
+        assert(in_msg.Type == CoherenceResponseType:DATA);
+        assert(in_msg.Sender == cache_entry.Exclusive);
+        assert(in_msg.MessageSize == MessageSizeType:Writeback_Data);
+        mlc_gate.privateDataNote(9, address, in_msg.Sender, tbe.Dirty || in_msg.Dirty, in_msg.DataBlk);
+        tbe.DataBlk := in_msg.DataBlk;
+        tbe.DataValid := true;
+        tbe.Dirty := tbe.Dirty || in_msg.Dirty;
+      }
+    }
+  }
+  action(pg_markDataAbsent, "pgda", desc="Keep the actual exclusive tag after physical-only destruction") {
+    peek(nativeMeta_in, NativeCmd) {
+      assert(is_valid(cache_entry)); assert(is_invalid(tbe));
+      assert(cache_entry.DataPresent);
+      assert(cache_entry.Sharers.count() > 0);
+      if (cache_entry.CacheState == State:MT) {
+        assert(cache_entry.Sharers.count() == 1); assert(cache_entry.Sharers.isElement(cache_entry.Exclusive));
+      } else {
+        assert(mlc_gate.sharedDataDrop()); assert(cache_entry.CacheState == State:SS);
+        mlc_gate.sharedNote(2, address, cache_entry.Sharers.smallestElement(), cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty);
+      }
+      assert(mlc_gate.canMarkAbsent(address, in_msg.slot, in_msg.token));
+      cache_entry.DataPresent := false;
+      mlc_gate.dataMarkedAbsent(address, in_msg.slot, in_msg.token);
+      wakeUpAllBuffers(address);
+    }
+  }
+  action(pg_startTagOnlyFlush, "pgts", desc="Acknowledge one real finite scanner command") {
+    peek(nativeMeta_in, NativeCmd) {
+      assert(!cache_entry.DataPresent);
+      mlc_gate.scanComplete(in_msg.slot, true, address);
+    }
+  }
+
+  action(sg_forwardRead, "sgrd", desc="Forward absent shared read to one actual retained sharer") {
+    assert(!cache_entry.DataPresent); assert(cache_entry.Sharers.count() > 0);
+    cache_entry.Exclusive := cache_entry.Sharers.smallestElement();
+    peek(L1RequestL2Network_in, RequestMsg) {
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        out_msg.addr := address; out_msg.Type := in_msg.Type; out_msg.Requestor := in_msg.Requestor;
+        out_msg.Destination.add(cache_entry.Exclusive); out_msg.MessageSize := MessageSizeType:Request_Control;
+        mlc_gate.sharedNote(3, address, cache_entry.Exclusive, cache_entry.Sharers, cache_entry.Sharers.count(), cache_entry.Dirty);
+      }
+    }
+  }
+  action(sg_setCollector, "sgsrc", desc="Retain actual source and requester in existing finite TBE") {
+    assert(is_valid(tbe)); assert(!cache_entry.DataPresent); assert(cache_entry.Sharers.count() > 0);
+    tbe.Requestor := cache_entry.Sharers.smallestElement();
+  }
+  action(sg_collectForGetX, "sgx", desc="Issue real DATA_INV and ordinary INV to remaining sharers") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(!cache_entry.Sharers.isElement(in_msg.Requestor));
+      tbe.L1_GetX_ID := in_msg.Requestor;
+      mlc_gate.sharedNote(4, address, tbe.Requestor, cache_entry.Sharers, tbe.pendingAcks, tbe.Dirty);
+    }
+  }
+  action(sg_requestSource, "sgreq", desc="Real data invalidation sent to actual chosen private source") {
+    enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+      out_msg.addr := address; out_msg.Type := CoherenceRequestType:DATA_INV; out_msg.Requestor := machineID;
+      out_msg.Destination.add(tbe.Requestor); out_msg.MessageSize := MessageSizeType:Request_Control;
+      mlc_gate.privateNote(9, address, tbe.Requestor, false, tbe.Dirty, -1);
+    }
+  }
+  action(sg_invalidateOthers, "sginv", desc="Invalidate all remaining real shared permissions") {
+    if (cache_entry.Sharers.count() > 1) {
+      enqueue(L1RequestL2Network_out, RequestMsg, to_l1_latency) {
+        out_msg.addr := address; out_msg.Type := CoherenceRequestType:INV; out_msg.Requestor := machineID;
+        out_msg.Destination := cache_entry.Sharers; out_msg.Destination.remove(tbe.Requestor);
+        out_msg.MessageSize := MessageSizeType:Request_Control;
+      }
+    }
+  }
+  action(sg_retireNote, "sgret", desc="Observe actual dirty shared retirement before data invalidation") {
+    mlc_gate.sharedNote(6, address, tbe.Requestor, cache_entry.Sharers, tbe.pendingAcks, tbe.Dirty);
+  }
+  action(sg_captureSource, "sgdata", desc="Capture real private source bytes and consume its permission") {
+    assert(is_valid(tbe)); assert(!cache_entry.DataPresent); assert(!tbe.DataValid);
+    peek(responseL2Network_in, ResponseMsg) {
+      assert(in_msg.Type == CoherenceResponseType:DATA); assert(in_msg.Sender == tbe.Requestor);
+      assert(in_msg.MessageSize == MessageSizeType:Writeback_Data);
+      assert(cache_entry.Sharers.isElement(in_msg.Sender)); assert(tbe.pendingAcks == cache_entry.Sharers.count());
+      mlc_gate.privateDataNote(9, address, in_msg.Sender, tbe.Dirty || in_msg.Dirty, in_msg.DataBlk);
+      tbe.DataBlk := in_msg.DataBlk; tbe.DataValid := true; tbe.Dirty := tbe.Dirty || in_msg.Dirty;
+      cache_entry.Dirty := cache_entry.Dirty || tbe.Dirty;
+      cache_entry.Sharers.remove(in_msg.Sender); tbe.pendingAcks := tbe.pendingAcks - 1;
+      mlc_gate.sharedNote(8, address, in_msg.Sender, cache_entry.Sharers, tbe.pendingAcks, tbe.Dirty);
+    }
+  }
+  action(sg_ack, "sgack", desc="Consume only an actual outstanding non-source ACK") {
+    peek(responseL2Network_in, ResponseMsg) {
+      assert(in_msg.Type == CoherenceResponseType:ACK); assert(in_msg.AckCount == 1); assert(!in_msg.Dirty);
+      assert(in_msg.Sender != tbe.Requestor); assert(cache_entry.Sharers.isElement(in_msg.Sender));
+      assert(tbe.pendingAcks == cache_entry.Sharers.count());
+      cache_entry.Sharers.remove(in_msg.Sender); tbe.pendingAcks := tbe.pendingAcks - 1;
+      mlc_gate.sharedNote(7, address, in_msg.Sender, cache_entry.Sharers, tbe.pendingAcks, tbe.Dirty);
+    }
+  }
+  action(sg_grantExclusive, "sggrant", desc="Forward actual collected TBE DATA after all old permissions returned") {
+    assert(tbe.pendingAcks == 0); assert(tbe.DataValid); assert(cache_entry.Sharers.count() == 0);
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      out_msg.addr := address; out_msg.Type := CoherenceResponseType:DATA; out_msg.Sender := machineID;
+      out_msg.Destination.add(tbe.L1_GetX_ID); out_msg.DataBlk := tbe.DataBlk; out_msg.Dirty := tbe.Dirty;
+      out_msg.AckCount := 0; out_msg.MessageSize := MessageSizeType:Response_Data;
+      mlc_gate.sharedNote(5, address, tbe.L1_GetX_ID, cache_entry.Sharers, tbe.pendingAcks, tbe.Dirty);
+      mlc_gate.sharedDataNote(15, address, machineID, tbe.Dirty, tbe.DataBlk);
+    }
+  }
+  action(sg_cleanAck, "sgclean", desc="Actual ACK-only clean shared retirement; no latest-data fabrication") {
+    if (mlc_gate.sharedDataDrop() && !cache_entry.DataPresent) {
+      peek(responseL2Network_in, ResponseMsg) {
+        assert(!tbe.Dirty); assert(!cache_entry.Dirty); assert(in_msg.AckCount == 1); assert(!in_msg.Dirty);
+        assert(cache_entry.Sharers.isElement(in_msg.Sender)); assert(tbe.pendingAcks == cache_entry.Sharers.count());
+        cache_entry.Sharers.remove(in_msg.Sender); tbe.pendingAcks := tbe.pendingAcks - 1;
+        mlc_gate.sharedNote(7, address, in_msg.Sender, cache_entry.Sharers, tbe.pendingAcks, false);
+      }
+    }
+  }
+
+  action(mf_mark, "mfmark", desc="Actual flush requester in existing TBE, separate from captured source") {
+    peek(L1RequestL2Network_in, RequestMsg) {
+      assert(in_msg.Type == CoherenceRequestType:FLUSH_NP);
+      tbe.FlushPending := true; tbe.L1_GetX_ID := in_msg.Requestor;
+      mlc_gate.maintenanceNote(12, address, in_msg.Requestor, 0);
+    }
+  }
+  action(mf_local, "mflocal", desc="Return resident data or clean permission with all actual costs") {
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      out_msg.addr := address; out_msg.Sender := machineID;
+      out_msg.Destination.add(mapAddressToMachine(address, MachineType:Directory));
+      if (cache_entry.Dirty) {
+        out_msg.Type := CoherenceResponseType:MEMORY_DATA; out_msg.DataBlk := mlc_gate.data(address);
+        out_msg.Dirty := true; out_msg.MessageSize := MessageSizeType:Response_Data;
+      } else { out_msg.Type := CoherenceResponseType:ACK; out_msg.MessageSize := MessageSizeType:Response_Control; }
+    }
+  }
+  action(mf_finish, "mffin", desc="Acknowledge CPU only after actual directory ACK and paid native release") {
+    assert(tbe.FlushPending); assert(mlc_gate.released(address));
+    enqueue(responseL2Network_out, ResponseMsg, l2_response_latency) {
+      out_msg.addr := address; out_msg.Type := CoherenceResponseType:FLUSH_ACK; out_msg.Sender := machineID;
+      out_msg.Destination.add(tbe.L1_GetX_ID); out_msg.MessageSize := MessageSizeType:Response_Control;
+      mlc_gate.maintenanceNote(13, address, tbe.L1_GetX_ID, 0);
+    }
+  }
+  transition(NP, Maintain_NP) { f_sendFlushNotNeededAckToL1; jj_popL1RequestQueue; pg_consumeNative; }
+  transition(M, Maintain_Local, M_I) { i_allocateTBE; mf_mark; mf_local; jj_popL1RequestQueue; pg_consumeNative; }
+  transition(MT, Maintain_Owner, MT_I) { i_allocateTBE; mf_mark; f_sendInvToSharers; jj_popL1RequestQueue; pg_consumeNative; }
+  transition(SS, Maintain_Shared, S_I) { i_allocateTBE; mf_mark; f_sendInvToSharers; jj_popL1RequestQueue; pg_consumeNative; }
+  transition(SS, Maintain_CleanShared, I_I) { i_allocateTBE; mf_mark; f_sendInvToSharers; jj_popL1RequestQueue; pg_consumeNative; }
+  transition(SS, Maintain_AbsentShared, DS_I) { i_allocateTBE; mf_mark; sg_setCollector; sg_retireNote; sg_requestSource; sg_invalidateOthers; jj_popL1RequestQueue; pg_consumeNative; }
+  transition({I_I,S_I,M_I,MT_I,MCT_I,ISS,IS,IM,SS_MB,MT_MB,MT_IIB,MT_IB,MT_SB,I_F,I_FF,MT_F,PR_M,PR_SS,DS_IIB,DS_IB,DS_SB,DS_X,DS_I}, Maintain_Wait) { zz_stallAndWaitL1RequestQueue; pg_consumeNative; }
+  transition(M_I, Maintain_MemAck, NP) { mf_finish; rr_deallocateL2CacheBlock; s_deallocateTBE; o_popIncomingResponseQueue; kd_wakeUpDependents; pg_consumeNative; }
+
+  transition(SS, Shared_Read, DS_IIB) {
+    sg_forwardRead; set_setMRU; uu_profileHit; jj_popL1RequestQueue; pg_consumeNative;
+  }
+  transition(DS_IIB, Unblock, DS_IB) { nnu_addSharerFromUnblock; k_popUnblockQueue; pg_consumeNative; }
+  transition(DS_IIB, {WB_Data, WB_Data_clean}, DS_SB) { m_writeDataToCache; o_popIncomingResponseQueue; pg_consumeNative; }
+  transition(DS_IB, {WB_Data, WB_Data_clean}, SS) { m_writeDataToCache; o_popIncomingResponseQueue; kd_wakeUpDependents; pg_consumeNative; }
+  transition(DS_SB, Unblock, SS) { nnu_addSharerFromUnblock; k_popUnblockQueue; kd_wakeUpDependents; pg_consumeNative; }
+  transition(SS, Shared_Exclusive, DS_X) {
+    i_allocateTBE; sg_setCollector; sg_collectForGetX; sg_requestSource; sg_invalidateOthers;
+    set_setMRU; uu_profileHit; jj_popL1RequestQueue; pg_consumeNative;
+  }
+  transition(SS, Shared_Retire, DS_I) {
+    i_allocateTBE; sg_setCollector; sg_retireNote; sg_requestSource; sg_invalidateOthers; pg_consumeNative;
+  }
+  transition(SS, Shared_Clean_Retire, I_I) { i_allocateTBE; f_sendInvToSharers; pg_consumeNative; }
+  transition({DS_X, DS_I}, Shared_Source) { sg_captureSource; o_popIncomingResponseQueue; pg_consumeNative; }
+  transition({DS_X, DS_I}, Shared_Ack) { sg_ack; o_popIncomingResponseQueue; pg_consumeNative; }
+  transition(DS_X, Shared_Source_Last, MT_MB) {
+    sg_captureSource; sg_grantExclusive; s_deallocateTBE; o_popIncomingResponseQueue; pg_consumeNative;
+  }
+  transition(DS_X, Shared_Ack_Last, MT_MB) {
+    sg_ack; sg_grantExclusive; s_deallocateTBE; o_popIncomingResponseQueue; pg_consumeNative;
+  }
+  transition(DS_I, Shared_Source_Last, M_I) {
+    sg_captureSource; ct_exclusiveReplacementFromTBE; o_popIncomingResponseQueue; pg_consumeNative;
+  }
+  transition(DS_I, Shared_Ack_Last, M_I) {
+    sg_ack; ct_exclusiveReplacementFromTBE; o_popIncomingResponseQueue; pg_consumeNative;
+  }
+  transition(SS, Shared_Dirty_Last, M) {
+    kk_removeRequestSharer; mr_writeDataToCacheFromRequest; t_sendWBAck; jj_popL1RequestQueue; pg_consumeNative;
+  }
+  transition({DS_IIB, DS_IB, DS_SB, DS_X, DS_I}, {L1_GETS, L1_GET_INSTR, L1_GETX, L1_UPGRADE, L1_PUTX, L1_PUTX_old,
+      L2_Replacement, L2_Replacement_clean, Flush, Flush_NP, Flush_Clean, Flush_NP_Clean, Flush_Data, Flush_Data_Clean}) {
+    zz_stallAndWaitL1RequestQueue; pg_consumeNative;
+  }
+  transition({DS_IIB, DS_IB, DS_SB, DS_X}, MEM_Inv) { zn_recycleResponseNetwork; pg_consumeNative; }
+  transition(DS_I, MEM_Inv) { o_popIncomingResponseQueue; pg_consumeNative; }
+  transition({DS_IIB, DS_IB, DS_SB, DS_X}, IO_Inv) { io_recycleMemoryInv; pg_consumeNative; }
+  transition(DS_I, IO_Inv) { io_popMemoryInv; pg_consumeNative; }
+  transition(SS, Native_TagOnlyFlush, DS_I) {
+    i_allocateTBE; sg_setCollector; sg_retireNote; sg_requestSource; sg_invalidateOthers; pg_startTagOnlyFlush; pg_popNativeCommand;
+  }
+  transition(SS, Native_SharedCleanFlush, I_I) { i_allocateTBE; f_sendInvToSharers; pg_startTagOnlyFlush; pg_popNativeCommand; }
+
+  transition(SS, Shared_Return) {
+    kk_removeRequestSharer;
+    t_sendWBAck;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+  transition(SS, Shared_Last, M) {
+    kk_removeRequestSharer;
+    t_sendWBAck;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+  transition(SS, Shared_Return_Data, PR_SS) {
+    pr_requestPrivateData;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+  transition(SS, Shared_Last_Data, PR_M) {
+    pr_requestPrivateData;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+  transition(MT, Private_Clean_Data, PR_M) {
+    pr_requestPrivateData;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+  transition({NP, SS, M, MT}, Shared_Old) {
+    t_sendWBAck;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+  transition({IS, ISS, IM, M_I, MT_I, MCT_I, I_I, S_I, SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB, I_F, MT_F, I_FF, PR_M, PR_SS, DS_IIB, DS_IB, DS_SB, DS_X, DS_I}, Shared_Wait) {
+    zz_stallAndWaitL1RequestQueue;
+  }
+  transition(PR_M, Private_Data, M) {
+    pr_commitPrivateData;
+    pr_sendDataAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+    s_deallocateTBE;
+    kd_wakeUpDependents;
+  }
+  transition(PR_SS, Private_Data, SS) {
+    pr_commitPrivateData;
+    pr_sendDataAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+    s_deallocateTBE;
+    kd_wakeUpDependents;
+  }
+  transition({PR_M, PR_SS}, {L1_GETS, L1_GET_INSTR, L1_GETX, L1_UPGRADE, L1_PUTX, L1_PUTX_old, L2_Replacement, L2_Replacement_clean, Flush, Flush_Data, Flush_NP, Flush_Clean, Flush_NP_Clean, Flush_Data_Clean}) {
+    zz_stallAndWaitL1RequestQueue;
+  }
+  transition({NP, IS, ISS, IM, SS, M, M_I, I_I, S_I, MT_IB, MT_SB}, L1_PUTX) {
+    t_sendWBAck;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({NP, SS, M, MT, M_I, I_I, S_I, IS, ISS, IM, MT_IB, MT_SB}, L1_PUTX_old) {
+    t_sendWBAck;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({IM, IS, ISS, SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB}, {L2_Replacement, L2_Replacement_clean, Flush, Flush_Data, Flush_NP, Flush_Clean, Flush_NP_Clean, Flush_Data_Clean}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({IM, IS, ISS, SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB}, MEM_Inv) {
+    zn_recycleResponseNetwork;
+    pg_consumeNative;
+  }
+
+  transition({I_I, S_I, M_I, MT_I, MCT_I, NP}, MEM_Inv) {
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+
+  transition({SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB}, {L1_GETS, L1_GET_INSTR, L1_GETX, L1_UPGRADE}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({I_F, MT_F, I_FF}, {L1_GETS, L1_GET_INSTR, L1_GETX, L1_UPGRADE, L1_PUTX, L1_PUTX_old, L2_Replacement, L2_Replacement_clean, WB_Data, WB_Data_clean, MEM_Inv, Unblock, Exclusive_Unblock}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(NP, L1_GETS,  ISS) {
+    qq_allocateL2CacheBlock;
+    ll_clearSharers;
+    nn_addSharer;
+    i_allocateTBE;
+    pp_recordMissCause;
+    ss_recordGetSL1ID;
+    a_issueFetchToMemory;
+    uu_profileMiss;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(NP, L1_GET_INSTR, IS) {
+    qq_allocateL2CacheBlock;
+    ll_clearSharers;
+    nn_addSharer;
+    i_allocateTBE;
+    pp_recordMissCause;
+    ss_recordGetSL1ID;
+    a_issueFetchToMemory;
+    uu_profileMiss;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(NP, L1_GETX, IM) {
+    qq_allocateL2CacheBlock;
+    ll_clearSharers;
+    // nn_addSharer;
+    i_allocateTBE;
+    pp_recordMissCause;
+    xx_recordGetXL1ID;
+    a_issueFetchToMemory;
+    uu_profileMiss;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+
+  // transitions from IS/IM
+
+  transition(ISS, Mem_Data, MT_MB) {
+    pp_observeFillCause;
+    m_writeDataToCache;
+    ex_sendExclusiveDataToGetSRequestors;
+    s_deallocateTBE;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(IS, Mem_Data, SS) {
+    pp_observeFillCause;
+    m_writeDataToCache;
+    e_sendDataToGetSRequestors;
+    s_deallocateTBE;
+    o_popIncomingResponseQueue;
+    kd_wakeUpDependents;
+    pg_consumeNative;
+  }
+
+  transition(IM, Mem_Data, MT_MB) {
+    pp_observeFillCause;
+    m_writeDataToCache;
+    ee_sendDataToGetXRequestor;
+    s_deallocateTBE;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition({IS, ISS}, {L1_GETS, L1_GET_INSTR}, IS) {
+    nn_addSharer;
+    ss_recordGetSL1ID;
+    uu_profileMiss;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({IS, ISS}, L1_GETX) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(IM, {L1_GETX, L1_GETS, L1_GET_INSTR}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  // transitions from SS
+  transition(SS, {L1_GETS, L1_GET_INSTR}) {
+    ds_sendSharedDataToRequestor;
+    nn_addSharer;
+    set_setMRU;
+    uu_profileHit;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+
+  transition(SS, L1_GETX, SS_MB) {
+    d_sendDataToRequestor;
+    // fw_sendFwdInvToSharers;
+    fwm_sendFwdInvToSharersMinusRequestor;
+    set_setMRU;
+    uu_profileHit;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(SS, L1_UPGRADE, SS_MB) {
+    fwm_sendFwdInvToSharersMinusRequestor;
+    ts_sendInvAckToUpgrader;
+    set_setMRU;
+    uu_profileHit;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(SS, L2_Replacement_clean, I_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_consumeNative;
+  }
+
+  transition(SS, {L2_Replacement, MEM_Inv}, S_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_consumeNative;
+  }
+
+
+  transition(M, L1_GETX, MT_MB) {
+    d_sendDataToRequestor;
+    set_setMRU;
+    uu_profileHit;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(M, L1_GET_INSTR, SS) {
+    d_sendDataToRequestor;
+    nn_addSharer;
+    set_setMRU;
+    uu_profileHit;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(M, L1_GETS, MT_MB) {
+    dd_sendExclusiveDataToRequestor;
+    set_setMRU;
+    uu_profileHit;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(M, {L2_Replacement, MEM_Inv}, M_I) {
+    i_allocateTBE;
+    c_exclusiveReplacement;
+    pg_consumeNative;
+  }
+
+  transition(M, L2_Replacement_clean, M_I) {
+    i_allocateTBE;
+    c_exclusiveCleanReplacement;
+    pg_consumeNative;
+  }
+
+
+  // transitions from MT
+
+  transition(MT, L1_GETX, MT_MB) {
+    b_forwardRequestToExclusive;
+    uu_profileMiss;
+    set_setMRU;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+
+  transition(MT, {L1_GETS, L1_GET_INSTR}, MT_IIB) {
+    b_forwardRequestToExclusive;
+    uu_profileMiss;
+    set_setMRU;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT, {L2_Replacement, MEM_Inv}, MT_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_consumeNative;
+  }
+
+  transition(MT, L2_Replacement_clean, MCT_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_consumeNative;
+  }
+
+  transition(MT, L1_PUTX, M) {
+    ll_clearSharers;
+    mr_writeDataToCacheFromRequest;
+    t_sendWBAck;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({SS_MB,MT_MB}, Exclusive_Unblock, MT) {
+    // update actual directory
+    mmu_markExclusiveFromUnblock;
+    k_popUnblockQueue;
+    kd_wakeUpDependents;
+    pg_consumeNative;
+  }
+
+  transition(MT_IIB, {L1_PUTX, L1_PUTX_old}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT_IIB, Unblock, MT_IB) {
+    nnu_addSharerFromUnblock;
+    k_popUnblockQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT_IIB, {WB_Data, WB_Data_clean}, MT_SB) {
+    m_writeDataToCache;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT_IB, {WB_Data, WB_Data_clean}, SS) {
+    m_writeDataToCache;
+    o_popIncomingResponseQueue;
+    kd_wakeUpDependents;
+    pg_consumeNative;
+  }
+
+  transition(MT_SB, Unblock, SS) {
+    nnu_addSharerFromUnblock;
+    k_popUnblockQueue;
+    kd_wakeUpDependents;
+    pg_consumeNative;
+  }
+
+  // writeback states
+  transition({I_I, S_I, MT_I, MCT_I, M_I}, {L1_GETX, L1_UPGRADE, L1_GETS, L1_GET_INSTR}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_I, Ack) {
+    sg_cleanAck;
+    q_updateAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_I, Ack_all, M_I) {
+    sg_cleanAck;
+    c_exclusiveCleanReplacement;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition({MT_I, MCT_I}, WB_Data, M_I) {
+    qq_writeDataToTBE;
+    ct_exclusiveReplacementFromTBE;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(MCT_I, {WB_Data_clean, Ack_all}, M_I) {
+    pg_captureMissingVictim;
+    c_exclusiveCleanReplacement;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  // Flush transitions
+  transition(NP, {Flush, Flush_NP, Flush_Clean, Flush_NP_Clean}) {
+    f_sendFlushNotNeededAckToL1;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(SS, {Flush, Flush_NP}, I_FF) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    fwn_sendInvToSharersMinusRequestorFlush;
+    c_exclusiveFlushReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(SS, {Flush_Clean, Flush_NP_Clean}, I_FF) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    fwn_sendInvToSharersMinusRequestorFlush;
+    c_exclusiveCleanReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(M, Flush_NP, I_F) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    c_exclusiveFlushReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(M, Flush_NP_Clean, I_F) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    c_exclusiveCleanReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT, Flush, I_F) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    c_exclusiveFlushReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT, Flush_Clean, I_F) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    c_exclusiveCleanReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT, {Flush_NP, Flush_NP_Clean}, MT_F) {
+    i_allocateTBE;
+    t_setTbeRequestor;
+    f_flushGetDataFromOwner;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT_F, Flush_Data, I_F) {
+    c_exclusiveFlushReplacement;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT_F, Flush_Data_Clean, NP) {
+    f_sendFlushAckToL1;
+    s_deallocateTBE;
+    rr_deallocateL2CacheBlock;
+    jj_popL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_FF, Mem_Ack, I_F) {
+    pg_recordMemoryAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_FF, Ack) {
+    q_updateAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_F, Ack) {
+    q_updateAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_FF, Ack_all, I_F) {
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(I_F, {Mem_Ack, Ack_all}, NP) {
+    f_sendFlushAckToL1;
+    s_deallocateTBE;
+    rr_deallocateL2CacheBlock;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(MCT_I,  {L1_PUTX, L1_PUTX_old}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  // L1 never changed Dirty data
+  transition(MT_I, {WB_Data_clean, Ack_all}, M_I) {
+    pg_captureMissingVictim;
+    ct_exclusiveReplacementFromTBE;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(MT_I, {L1_PUTX, L1_PUTX_old}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  // possible race between unblock and immediate replacement
+  transition({MT_MB,SS_MB}, {L1_PUTX, L1_PUTX_old}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition(S_I, Ack) {
+    q_updateAck;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(S_I, Ack_all, M_I) {
+    ct_exclusiveReplacementFromTBE;
+    o_popIncomingResponseQueue;
+    pg_consumeNative;
+  }
+
+  transition(M_I, Mem_Ack, NP) {
+    rr_deallocateL2CacheBlock;
+    s_deallocateTBE;
+    o_popIncomingResponseQueue;
+    kd_wakeUpDependents;
+    pg_consumeNative;
+  }
+
+  transition({I_I, S_I, M_I, MT_I, MCT_I}, {L2_Replacement, L2_Replacement_clean}) {
+    zz_stallAndWaitL1RequestQueue;
+    pg_consumeNative;
+  }
+
+  transition({MT, SS}, Native_DataAbsent) {
+    pg_markDataAbsent;
+    pg_popNativeCommand;
+  }
+  transition(MT, Native_TagOnlyFlush, MT_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_startTagOnlyFlush;
+    pg_popNativeCommand;
+  }
+
+  transition({NP, SS, M, MT, M_I, MT_I, MCT_I, I_I, S_I, ISS, IS, IM, SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB, I_F, I_FF, MT_F, PR_M, PR_SS, DS_IIB, DS_IB, DS_SB, DS_X, DS_I}, Native_MetaQuery) {
+    pg_replyMetadata;
+    pg_popNativeCommand;
+  }
+  transition({NP, SS, M, MT, M_I, MT_I, MCT_I, I_I, S_I, ISS, IS, IM, SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB, I_F, I_FF, MT_F}, Native_DropTag) {
+    pg_removeNativeTag;
+    pg_popNativeCommand;
+  }
+  transition({SS, M, MT}, Native_KeepTag, M) {
+    pg_keepNativeTag;
+    pg_popNativeCommand;
+  }
+  transition({IM, IS, ISS, SS_MB, MT_MB, MT_IIB, MT_IB, MT_SB}, IO_Inv) {
+    io_recycleMemoryInv;
+    pg_consumeNative;
+  }
+
+  transition({I_I, S_I, M_I, MT_I, MCT_I, NP}, IO_Inv) {
+    io_popMemoryInv;
+    pg_consumeNative;
+  }
+
+  transition({I_F, MT_F, I_FF, PR_M, PR_SS}, IO_Inv) {
+    io_stallMemoryInv;
+    pg_consumeNative;
+  }
+
+  transition(SS, IO_Inv, S_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_consumeNative;
+  }
+
+  transition(M, IO_Inv, M_I) {
+    i_allocateTBE;
+    c_exclusiveReplacement;
+    pg_consumeNative;
+  }
+
+  transition(MT, IO_Inv, MT_I) {
+    i_allocateTBE;
+    f_sendInvToSharers;
+    pg_consumeNative;
+  }
+}

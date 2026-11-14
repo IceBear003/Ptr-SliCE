@@ -1,1 +1,0 @@
-{"status": "passed", "exit_code": -6, "actual_undrained_callback_rejected": true, "no_functional_memory_write_or_invalidation": true, "scope": "drain-only guard, not arbitrary concurrent functional support"}

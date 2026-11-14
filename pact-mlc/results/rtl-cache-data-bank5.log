@@ -1,1 +1,0 @@
-{"status":"passed","bank_bits":3,"bank_id":5,"requests":5042,"checks":400511,"rtl_cycles":348331,"dirty_writebacks":3276,"memory_reads":2424,"R_S":665,"R_H":2716,"W_H":3929,"W_S":4621,"tbe_fault_checks":14634,"tbe_single_faults":2607,"tbe_fatal_episodes":25}

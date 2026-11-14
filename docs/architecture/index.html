@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ptr-SliCE 整体架构 · 2026-11-14</title>
+<style>
+:root{--bg:#edf3f2;--paper:#fff;--ink:#18343d;--muted:#536970;--line:#d5e2df;--teal:#08766c;--teal-pale:#e8f5ef;--nav:#15343f;--blue:#315fa0;--blue-pale:#edf3fd;--amber:#8a570e;--amber-pale:#fff4df;--red:#a33c35;--red-pale:#fceeea;--h:#255889;--s:#0c796b;--radius:14px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:20px}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.85 system-ui,"Noto Sans CJK SC","Microsoft YaHei",sans-serif}a{color:var(--teal);text-underline-offset:3px;overflow-wrap:anywhere}button,input{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #e2ab3a;outline-offset:4px}p{margin:12px 0;overflow-wrap:anywhere}h1,h2,h3{line-height:1.45}h1{font-size:36px;margin:8px 0 16px;letter-spacing:-.025em}h2{font-size:26px;margin:0 0 18px}h3{font-size:19px;margin:20px 0 9px}strong{font-weight:700}code{font:13px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;background:#edf2f4;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}small,.small{font-size:13px;color:var(--muted)}.eyebrow{color:var(--teal);font-size:12px;letter-spacing:.12em;font-weight:800;text-transform:uppercase}.muted{color:var(--muted)}.wrap{max-width:1460px;margin:auto;display:grid;grid-template-columns:215px minmax(0,1fr);gap:28px;padding:28px 28px 70px}.side{position:sticky;top:28px;align-self:start}.brand{font-size:19px;font-weight:800;margin:0 0 6px}.side p{font-size:13px}.side nav{margin:20px 0}.side nav a{display:block;padding:7px 9px;text-decoration:none;border-radius:7px;font-size:14px}.side nav a:hover{background:#dceae5}.side .status{border-top:1px solid var(--line);padding-top:14px}main{min-width:0}.hero,.section{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:30px 34px;margin-bottom:22px;min-width:0}.hero{background:linear-gradient(135deg,#fff 45%,#e9f4ee)}.hero .lead{font-size:20px;max-width:850px;line-height:1.75}.chips{display:flex;flex-wrap:wrap;gap:7px;margin:15px 0}.chip{font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px;background:var(--teal-pale);color:#07675d;border:1px solid #cae7db}.chip.blue{background:var(--blue-pale);color:var(--blue);border-color:#d7e1f3}.chip.amber{background:var(--amber-pale);color:var(--amber);border-color:#eadcb9}.num{display:inline-block;font:700 13px/1.4 ui-monospace,monospace;color:var(--teal);background:var(--teal-pale);padding:5px 8px;border-radius:6px;margin-right:8px;vertical-align:middle}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{border:1px solid var(--line);border-radius:10px;padding:17px 19px;min-width:0}.card h3{margin-top:0}.card p:last-child{margin-bottom:0}.callout{padding:16px 19px;border-left:4px solid var(--teal);border-radius:4px 9px 9px 4px;background:var(--teal-pale);margin:17px 0}.callout.amber{border-color:#c88b28;background:var(--amber-pale)}.callout.blue{border-color:var(--blue);background:var(--blue-pale)}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px;margin:16px 0}table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.7}th,td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}th{background:#edf5f1;font-weight:700}tr:last-child td{border-bottom:0}tbody tr:nth-child(even){background:#f8fbfa}.nowrap{white-space:nowrap}.table-wide{min-width:650px}.table-medium{min-width:500px}ul,ol{padding-left:24px}li{margin:7px 0}.controls{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0}.controls button,.step-buttons button,.print-button{border:1px solid #bacdc7;background:white;border-radius:7px;padding:7px 12px;color:var(--ink);font-size:14px}.print-button{float:right}.controls button[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:white}.controls button:hover,.step-buttons button:hover{border-color:var(--teal)}.controls button[aria-pressed="true"]:hover{background:#075e56}.topology{border:1px solid var(--line);padding:18px;background:#f7faf9;border-radius:12px}.core-grid,.bank-grid,.dir-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.core{background:white;border:1px solid #cbdcd6;border-radius:8px;text-align:center;padding:12px 7px;font-size:13px}.core strong{display:block;color:var(--blue);font-size:15px}.core span{display:block;line-height:1.6}.core .private{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}.arrow{text-align:center;font-size:13px;color:var(--muted);padding:7px 0}.bus{padding:11px 14px;text-align:center;border:1px solid #9cbcae;border-radius:7px;background:#e3f0e8;font-weight:700}.llc{border:2px solid #4f8677;border-radius:10px;padding:15px;background:white}.llc-label{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:9px}.bank{background:#e9f4ef;border:1px solid #c5ded3;border-radius:6px;padding:9px 5px;text-align:center;font-size:13px}.bank strong{display:block}.dir{font-size:12px;text-align:center;padding:7px 2px;background:#eef1f5;border-radius:5px}.dram{border-radius:7px;background:#233f4d;color:#fff;padding:10px;text-align:center}.fact-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:15px 0}.fact{border:1px solid var(--line);border-radius:8px;padding:10px 12px}.fact span{display:block;color:var(--muted);font-size:12px}.fact strong{font-size:16px}.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:20px 0}.flow .module{position:relative;border:1px solid #bad1c7;border-top:4px solid var(--teal);border-radius:8px;padding:15px;min-width:0}.module .label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}.module h3{margin:5px 0;font-size:17px}.module p{font-size:14px}.module code{font-size:12px}.domain-pair{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:15px 0 8px}.domain{border-radius:7px;padding:17px 12px;min-height:124px;color:white;display:flex;flex-direction:column;justify-content:space-between}.domain.h{background:var(--h)}.domain.s{background:var(--s)}.domain.empty{background:#edf1f0;border:1px dashed #a3b9b0;color:var(--muted)}.domain.pending{background:#fff2d7;border:1px dashed #c18b33;color:#735011}.domain b{font-size:17px}.domain span{font-size:13px;line-height:1.6}.domain small{color:inherit;font-size:12px;opacity:.9}.tile-frame{border:1px solid var(--line);padding:18px;border-radius:10px;background:#f8faf9}.tile-frame h3{margin:0}.tile-frame .domain{min-height:130px}.annotation{font-size:13px;color:var(--muted);line-height:1.7}.terms{display:grid;grid-template-columns:repeat(2,1fr);gap:0 22px}.term{padding:11px 0;border-bottom:1px solid var(--line)}.term b{display:block;font-size:15px}.term p{font-size:14px;margin:4px 0}.code-line{background:#173440;color:#eaf7ef;border-radius:8px;padding:13px 16px;font:13px/1.8 ui-monospace,monospace;overflow-wrap:anywhere}.code-line code{color:inherit;background:none;padding:0}.ordered-flow{counter-reset:step;list-style:none;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:12px}.ordered-flow li{border:1px solid var(--line);border-radius:9px;padding:15px 16px;margin:0;counter-increment:step;font-size:14px}.ordered-flow li:before{content:counter(step,decimal-leading-zero);font:700 13px ui-monospace,monospace;color:var(--teal);display:block;margin-bottom:5px}.ordered-flow strong{font-size:16px}.policy-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.check{display:flex;gap:8px;align-items:center;font-size:14px}.check input{width:18px;height:18px;accent-color:var(--teal)}.step-track{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin:20px 0}.step-dot{height:6px;border-radius:5px;background:#d8e5df}.step-dot.on{background:var(--teal)}.policy-stage{background:#f5faf7;border:1px solid #ccdfd4;border-radius:9px;padding:16px 18px;min-height:138px}.policy-stage h3{margin:2px 0 7px}.policy-stage p{margin:0;font-size:15px}.step-no{font:700 12px ui-monospace,monospace;color:var(--teal)}.policy-world{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin:14px 0}.policy-stores{display:grid;grid-template-columns:1fr 1fr;gap:9px}.store{border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;min-height:91px;background:#fff}.store b{display:block;margin-bottom:5px}.store.active{border-color:var(--teal);background:var(--teal-pale)}.store.paid{border-color:#d1aa66;background:var(--amber-pale)}.step-buttons{display:flex;gap:9px;align-items:center;justify-content:space-between}.step-buttons button:disabled{opacity:.4;cursor:default}.mapping{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.mapping input{max-width:100%;width:100%;padding:10px 12px;border:1px solid #b1c8be;border-radius:7px;font:16px ui-monospace,monospace;color:var(--ink);background:#fff}.map-result{background:#173440;color:white;border-radius:9px;padding:16px 18px}.map-result code{background:none;color:#b6ead3;padding:0}.map-result p{margin:6px 0;font-size:14px}.error{color:var(--red);font-size:14px;min-height:24px}.pill-on,.pill-off,.pill-candidate{display:inline-block;border-radius:4px;padding:2px 6px;font-size:12px;white-space:nowrap}.pill-on{background:#e3f3e9;color:#156246}.pill-off{background:#eef1f3;color:#52616b}.pill-candidate{background:#fff0d5;color:#80520e}.source-list{display:grid;grid-template-columns:1fr 1fr;gap:12px}.source-list a{display:block;border:1px solid var(--line);padding:13px 15px;border-radius:8px;text-decoration:none}.source-list a b{display:block;font-size:14px}.source-list a span{font-size:13px;color:var(--muted)}details{border:1px solid var(--line);border-radius:8px;margin:13px 0;padding:11px 15px}summary{cursor:pointer;font-weight:700}details p{font-size:14px}.footer{font-size:13px;color:var(--muted);padding:0 6px}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}.key{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;background:var(--h)}.key.s{background:var(--s)}.key.t{background:#d6aa56}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:1100px){.wrap{grid-template-columns:180px minmax(0,1fr);gap:18px;padding:20px}.hero,.section{padding:25px}.flow{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:1fr}.policy-world{grid-template-columns:1fr}.domain{min-height:112px}}
+@media(max-width:850px){.wrap{display:block;padding:16px}.side{position:static}.side nav{display:flex;flex-wrap:wrap;gap:3px;margin:10px 0 18px}.side nav a{font-size:12px;padding:5px 8px;background:#e0ebe6}.side .status{display:none}.hero,.section{padding:23px;margin-bottom:16px}h1{font-size:30px}.grid2,.mapping{grid-template-columns:1fr}.fact-grid{grid-template-columns:repeat(3,1fr)}.source-list{grid-template-columns:1fr}.print-button{float:right}}
+@media(max-width:480px){.print-button{display:none}body{font-size:15px}.wrap{padding:10px}.hero,.section{padding:20px 16px}h1{font-size:24px}h2{font-size:23px}.hero .lead{font-size:18px}.core-grid,.bank-grid,.dir-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.topology{padding:12px}.flow,.ordered-flow,.terms{grid-template-columns:1fr}.fact-grid{grid-template-columns:1fr 1fr}.fact strong{font-size:14px}.policy-stores{grid-template-columns:1fr 1fr}.domain{padding:13px 10px}.table-wrap{margin:13px 0}th,td{padding:10px 11px}.controls button{padding:7px 10px;font-size:13px}.policy-stage{min-height:170px}.code-line{font-size:12px}.num{font-size:12px}}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:white;font-size:10.5pt}.wrap{display:block;max-width:none;padding:0}.side,.controls,.step-buttons,.print-button,.mapping{display:none}.hero,.section{border-radius:0;padding:18px 0;margin:0 0 20px;border:0;border-bottom:1px solid #bbc9c3;break-inside:auto}h1{font-size:25pt}h2{font-size:18pt;break-after:avoid}h3{break-after:avoid}.table-wrap{overflow:visible}table{font-size:9pt;min-width:0!important}th,td{padding:8px}.grid2,.policy-world{grid-template-columns:1fr 1fr}.flow{grid-template-columns:repeat(3,1fr)}.core-grid,.bank-grid,.dir-grid{grid-template-columns:repeat(4,1fr)}.policy-stage{min-height:0}a{color:inherit}.card,.topology,.tile-frame,tr{break-inside:avoid}.source-list{grid-template-columns:1fr 1fr}details{border:none;padding:0}details>*{display:block}footer{font-size:9pt}.screen-only{display:none}}
+/* results-style:start */
+.results-section{border-top:4px solid var(--teal)}.results-lead{font-size:18px}.achievement-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0 24px}.achievement{border:1px solid #c7ded2;border-radius:10px;padding:17px;background:#f1f8f3;min-width:0}.achievement b{display:block;font-size:15px}.achievement p{font-size:13px;color:var(--muted);line-height:1.75;margin-bottom:0}.achievement-value{display:block;color:#086b59;font-size:28px;line-height:1.5;margin:10px 0;font-variant-numeric:tabular-nums;letter-spacing:-.04em}.achievement-value.compact{font-size:23px;letter-spacing:-.02em}.cost-chart{border:1px solid var(--line);border-radius:10px;padding:18px;margin:18px 0;background:#f9fbfa}.cost-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:18px}.cost-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}.cost-warm{background:#b5cbc3}.cost-read{background:#147b6c}.cost-flush{background:#bd8c3d}.cost-group{margin-bottom:19px}.cost-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:14px;margin-bottom:7px}.cost-gain{color:#08705c}.cost-loss{color:#a14436}.cost-row{display:grid;grid-template-columns:52px minmax(0,1fr) 80px;gap:8px;align-items:center;font-size:12px;margin:6px 0;font-variant-numeric:tabular-nums}.cost-row>strong{text-align:right}.cost-track{height:17px;background:#e9eeeb;border-radius:3px;display:flex;overflow:hidden}.cost-track>span{height:100%;flex-shrink:0}.cost-axis{display:flex;justify-content:space-between;margin:0 88px 0 60px;border-top:1px solid #bdcec5;font-size:11px;color:var(--muted);padding-top:5px}.validation-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border:1px solid var(--line);border-radius:9px;padding:13px;margin:16px 0}.validation-strip>div{text-align:center}.validation-strip strong{display:block;font-size:24px;color:var(--teal);font-variant-numeric:tabular-nums}.validation-strip span{display:block;font-size:12px;color:var(--muted)}
+@media(max-width:1100px){.achievement-grid{grid-template-columns:1fr}.achievement-value{font-size:29px}.achievement{padding:15px 18px}.achievement p{margin-top:7px}.achievement-value.compact{font-size:25px}}
+@media(max-width:480px){.results-lead{font-size:16px}.cost-chart{padding:12px}.cost-row{grid-template-columns:43px minmax(0,1fr) 70px;gap:5px;font-size:11px}.cost-axis{margin-left:48px;margin-right:75px}.cost-heading{font-size:13px}.validation-strip{grid-template-columns:1fr}.validation-strip>div{padding:6px}.achievement-value{font-size:26px}}
+@media print{.achievement-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.achievement-value{font-size:17pt}.achievement-value.compact{font-size:15pt}.achievement,.cost-group{break-inside:avoid}.cost-chart{padding:12px}.validation-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* results-style:end */
+</style>
+</head>
+<body>
+<div class="wrap">
+<aside class="side">
+<div class="brand">Ptr-SliCE</div><p class="muted">整体架构 / 手动优化交接<br>代码快照：2026-11-14</p>
+<nav aria-label="报告目录">
+<a href="#results">00　目前已有的效果</a>
+<a href="#overview">01　整个系统</a><a href="#basics">02　先恢复几个概念</a><a href="#tiles">03　H/S 与物理存储</a><a href="#bank">04　LLC 内部模块</a><a href="#request">05　一次请求怎么走</a><a href="#policy">06　E / R 更新伙伴</a><a href="#allocation">07　标签与物理替换</a><a href="#state">08　当前启用到哪</a><a href="#optimize">09　从哪里手动改</a><a href="#sources">10　源码与交接入口</a>
+</nav>
+<div class="status small">本次生成架构说明。<br>自动探索已停止。<br>报告可离线打开，无外部资源。</div>
+</aside>
+<main>
+<header class="hero">
+<button class="print-button" type="button" onclick="window.print()">打印 / 存为 PDF</button>
+<div class="eyebrow">Architecture brief · November 14, 2026</div>
+<h1>当前研究的是共享 LLC：<br>让压缩后的行共享 H/S，<br>同时正确支付更新伙伴的成本。</h1>
+<p class="lead">CPU、私有缓存和内存系统提供实际访问；核心改动集中在 <strong>LLC 的数据组织、配对/替换、最新值责任和有限资源调度</strong>。当前实现主体是 gem5 中的计时模型与一致性协议，完整缓存 RTL 和物理 PPA 尚未闭合。</p>
+<div class="chips"><span class="chip">64 B 逻辑行 → ≤32 B 可用单域</span><span class="chip blue">H / S 两域可保存独立 owner</span><span class="chip amber">尚无可靠的外部 SOTA 胜出结论</span></div>
+<p class="small">版本关系：本仓库已合入held-victim修复与Linux开关入口，当前native源码为 <code>7ef9daa7…</code>。报告中的历史组件/完整应用数字按各自实现说明，不能拼成同一方案成绩。</p>
+</header>
+
+<!-- results:start -->
+<section class="section results-section" id="results">
+<h2><span class="num">00</span>目前拿得出手的效果</h2>
+<p class="results-lead">已有证据最强的成果是：<strong>压缩共享带来的容量已经转换成更少的实际内存访问和更短的合成完成时间</strong>；最新值恢复与进展修复也有完整协议路径验证。另有独立组件的标准单元PPA改善，下面按实现和测量范围分别列出。</p>
+<div class="achievement-grid">
+<article class="achievement"><span class="eyebrow">非零混合输入 · 系统路径小例</span><strong class="achievement-value">20.46%～26.67%</strong><b>全程合成时间降低</b><p>H/S-E 相对 S-only；已包含初始化、两遍预热、四遍读取与最终付费 flush。</p></article>
+<article class="achievement"><span class="eyebrow">同一8 KiB payload · 驻留快照</span><strong class="achievement-value">+25%</strong><b>同时驻留行数提升</b><p>0%/10% RAW 输入从128行增至160行，即8 KiB →10 KiB；额外tag与资源预算在两组中相同。</p></article>
+<article class="achievement"><span class="eyebrow">官方Blackscholes test · 收尾进展</span><strong class="achievement-value compact">watchdog → 退出0</strong><b>held-victim 等待被小反例验证修复</b><p>同一检查点与二进制，只切换逃生开关；修复前价格和PASS已打印，卡在最终退出前。</p></article>
+</div>
+<h3>1. 最值得作为阶段主结果：非零输入的完整工作成本</h3>
+<p>固定4个普通packet源、4 bank、8 KiB payload、16 KiB预留tag，工作集10 KiB。先写入非零值，预热两遍，再测四遍读取，最后实际写回全部最新脏数据。可压缩行为八个uint32零扩展值，RAW行为64 B不可压缩值；每个对照只差S-only/H/S放置规则。</p>
+<div class="cost-chart" aria-label="四种RAW比例的完整工作时间，初始化及预热、读取、最终flush分阶段显示">
+<div class="cost-legend"><span><i class="cost-warm"></i>初始化及预热</span><span><i class="cost-read"></i>四遍读取</span><span><i class="cost-flush"></i>最终flush</span></div>
+<div class="cost-group" data-raw="0"><div class="cost-heading"><b>RAW 0%</b><span class="cost-gain" data-time-change="-20.458999810331">全程降低 20.46%</span></div><div class="cost-row"><span>S-only</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:37.71026%" title="初始化及预热：9.427564 µs"></span><span class="cost-read" style="width:41.77152%" title="四遍读取：10.442880 µs"></span><span class="cost-flush" style="width:4.79120%" title="最终flush：1.197800 µs"></span></div><strong>21.07 µs</strong></div><div class="cost-row"><span>H/S-E</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:22.08856%" title="初始化及预热：5.522140 µs"></span><span class="cost-read" style="width:21.35462%" title="四遍读取：5.338656 µs"></span><span class="cost-flush" style="width:23.58838%" title="最终flush：5.897096 µs"></span></div><strong>16.76 µs</strong></div></div><div class="cost-group" data-raw="10"><div class="cost-heading"><b>RAW 10%</b><span class="cost-gain" data-time-change="-26.665419161677">全程降低 26.67%</span></div><div class="cost-row"><span>S-only</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:38.21642%" title="初始化及预热：9.554104 µs"></span><span class="cost-read" style="width:42.41088%" title="四遍读取：10.602720 µs"></span><span class="cost-flush" style="width:4.79120%" title="最终flush：1.197800 µs"></span></div><strong>21.35 µs</strong></div><div class="cost-row"><span>H/S-E</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:29.31333%" title="初始化及预热：7.328332 µs"></span><span class="cost-read" style="width:21.46118%" title="四遍读取：5.365296 µs"></span><span class="cost-flush" style="width:11.86678%" title="最终flush：2.966696 µs"></span></div><strong>15.66 µs</strong></div></div><div class="cost-group" data-raw="20"><div class="cost-heading"><b>RAW 20%</b><span class="cost-gain" data-time-change="-23.899796885579">全程降低 23.90%</span></div><div class="cost-row"><span>S-only</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:38.72258%" title="初始化及预热：9.680644 µs"></span><span class="cost-read" style="width:43.05024%" title="四遍读取：10.762560 µs"></span><span class="cost-flush" style="width:4.79120%" title="最终flush：1.197800 µs"></span></div><strong>21.64 µs</strong></div><div class="cost-row"><span>H/S-E</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:33.78352%" title="初始化及预热：8.445880 µs"></span><span class="cost-read" style="width:27.20477%" title="四遍读取：6.801192 µs"></span><span class="cost-flush" style="width:4.88710%" title="最终flush：1.221776 µs"></span></div><strong>16.47 µs</strong></div></div><div class="cost-group" data-raw="100"><div class="cost-heading"><b>RAW 100%</b><span class="cost-loss" data-time-change="0.250459175154">全程增加 0.25%</span></div><div class="cost-row"><span>S-only</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:42.77186%" title="初始化及预热：10.692964 µs"></span><span class="cost-read" style="width:48.16512%" title="四遍读取：12.041280 µs"></span><span class="cost-flush" style="width:4.79120%" title="最终flush：1.197800 µs"></span></div><strong>23.93 µs</strong></div><div class="cost-row"><span>H/S-E</span><div class="cost-track" aria-hidden="true"><span class="cost-warm" style="width:43.01162%" title="初始化及预热：10.752904 µs"></span><span class="cost-read" style="width:48.16512%" title="四遍读取：12.041280 µs"></span><span class="cost-flush" style="width:4.79120%" title="最终flush：1.197800 µs"></span></div><strong>23.99 µs</strong></div></div>
+<div class="cost-axis"><span>0</span><span>统一横轴：25 µs</span></div>
+</div>
+<div class="table-wrap"><table><thead><tr><th>RAW比例</th><th>四遍测量内存读<br>S-only → H/S-E</th><th>测量内存读减少</th><th>测量开始时驻留行<br>S-only → H/S-E</th></tr></thead><tbody><tr><td>0%</td><td>640 → <strong>0</strong></td><td>100.00%</td><td>128 → <strong>160</strong></td></tr><tr><td>10%</td><td>640 → <strong>0</strong></td><td>100.00%</td><td>128 → <strong>160</strong></td></tr><tr><td>20%</td><td>640 → <strong>168</strong></td><td>73.75%</td><td>128 → <strong>152</strong></td></tr><tr><td>100%</td><td>640 → <strong>640</strong></td><td>0.00%</td><td>128 → <strong>128</strong></td></tr></tbody></table></div>
+<p class="annotation">主结果使用全程时间；表中内存读是四遍读取窗口。完整工作最后两组均完成160次最新内存写，没有漏掉脏数据责任。100% RAW时全程增加0.25%，如实保留；0% RAW的H/S最终flush更长，也已计入。S-only是内部规则基线，完整OMT/CAT尚未复现；相同预留资源不等于各方案重新优化后的相同硅面积。<span class="small">配置、阶段活动与完整数值证据（本地留存）</span>。</p>
+<div class="callout"><strong>可以直接汇报：</strong>“在固定8 KiB payload的真实Ruby/私有缓存路径小例中，H/S-E对RAW比例为0%、10%、20%的三种固定非零混合输入，相对S-only将包含初始化和最终写回的合成完成时间缩短20.46%～26.67%；相同条件下全部RAW输入退化0.25%。”</div>
+
+<h3>2. R 的价值已经沿实际最新数据路径跑通</h3>
+<div class="grid2"><div class="card"><h3>4 次尝试 →3 次 R ＋1 次 RAW 安全退出</h3><p>同一33请求输入、两核/单bank/1 KiB payload。包含私有最新脏DATA、干净独占ACK与共享阵列三类来源，保护TBE、物理H/S写、tag保留/退出和CPU响应顺序均通过检查。</p><p>完整实际内存活动从 <strong>16读/4写 →13读/3写</strong>，分别减少 <strong>18.75% /25%</strong>。</p></div><div class="card"><h3>收益与额外成本一起记录</h3><p>R多5次S读，阵列忙碌从624增至654周期，并改变codec/ECC/TBE活动。33个CPU job完成时刻从1.521144降至1.421577 µs，缩短6.55%；两组另有相同的人为2.5 µs settle，全程变化不能当应用加速。</p><p><span class="small">完整R/E路径、物理活动和时序证据（本地留存）</span>。</p></div></div>
+
+<h3>3. 已能重放的稳定性修复与验证基础</h3>
+<p>原版官方Blackscholes的4项、4线程Linux输入中，关闭held-head逃生时在最后<code>m5 exit</code>前watchdog（−6），开启后正常退出0。两组价格完整且一致；同一真实target/victim/owner/token上有20条放行见证，成功组246,556条阵列命令通过四bank资源审计。<span class="small">同检查点开关对照证据（本地留存）</span>。这验证特定等待形状的修复，完整simlarge和任意交错进展仍待证明。</p>
+<div class="validation-strip"><div><strong>49</strong><span>候选补充链独立正例</span></div><div><strong>186</strong><span>原生bank资源视图</span></div><div><strong>804,823</strong><span>唯一配置阵列命令</span></div></div>
+<p class="annotation">该补充链包括48个原生用例；不是全项目所有历史实验总量。额外18次可移植入口验证、1,800份CSV一致性检查属于重复控制，未膨胀正例数。format5另有500,000次C++编解码检查与200,009个RTL等价向量通过，属于组件/数据功能验证。<span class="small">候选验证链（本地留存）</span> · <span class="small">C++编码检查（本地留存）</span> · <span class="small">RTL等价检查（本地留存）</span> · <span class="small">可移植入口验证（本地留存）</span>。</p>
+
+<h3>4. 单独成立的组件 PPA 成果：历史 tile sparse codec</h3>
+<p><strong>Tree 相对旧 Saturating 组件：标准单元面积降低48.23%，关键路径缩短81.19%，相同活动假设下功耗估算降低58.35%。</strong>这是独立组合编解码组件的成果，与当前native BDI/format5及完整缓存不是同一集成实现。</p>
+<div class="table-wrap"><table class="table-wide"><thead><tr><th>组件版本</th><th>标准单元面积 µm²</th><th>编码 / 解码路径 ns</th><th>功耗估算 mW</th><th>相对Saturating</th></tr></thead><tbody><tr><td>旧 Saturating</td><td>25,122.104</td><td>6.916863 / 0.875955</td><td>10.208720</td><td>参照</td></tr><tr><td>Tree（时序优先）</td><td>13,004.740</td><td>1.301305 / 0.544064</td><td>4.251886</td><td>面积 -48.23% / 功耗估算 -58.35%</td></tr><tr><td>Tree + one-hot（面积优先）</td><td>11,497.850</td><td>1.340183 / 0.703643</td><td>3.580299</td><td>面积 -54.23% / 功耗估算 -64.93%</td></tr></tbody></table></div>
+<p class="annotation">同Nangate45 typical、1.1 V/25°C；面积为映射cell area之和，STA未计布线寄生。OpenSTA向量无关输入活动为每1 ns参考周期0.1次翻转、duty=0.5，含internal/switching/leakage，未使用真实应用VCD或毛刺活动。Tree与one-hot解码器均通过64-bit seed全输入、两态SAT等价；编码器及完整控制器没有因此获得全输入证明。one-hot面积更小，但解码比Tree慢，不能拼接两版本的最好值。<span class="small">PPA原始汇总（本地留存）</span> · <span class="small">Tree解码证明（本地留存）</span> · <span class="small">one-hot解码证明（本地留存）</span>。</p>
+<p class="small">当前可以展示的是以上明确条件下的内部收益、组件PPA及可复核实现。完整缓存面积/能量、一般应用加速和超过外部SOTA的结论尚未建立；组件1.30 ns路径也未闭合为当前3GHz模型中的两周期编码器。本节数字已按本地原始记录核验；原始记录不随源码上传。</p>
+</section>
+<!-- results:end -->
+
+<section class="section" id="overview">
+<h2><span class="num">01</span>把整个系统连起来</h2>
+<p>普通体系结构名称是 <strong>CPU → 私有 L1 → 私有 L2 → 共享 LLC → 内存</strong>。Ruby 协议、片上互连（NoC）和目录负责数据/权限转移，压缩端点负责实际 H/S 字节和计时操作。</p>
+<div class="controls" role="group" aria-label="查看配置场景"><button type="button" data-scene="app" aria-pressed="true">4 核应用候选</button><button type="button" data-scene="tiny" aria-pressed="false">默认小 benchmark</button><button type="button" data-scene="restore" aria-pressed="false">R/E 定向用例</button></div>
+<div class="topology">
+<div class="core-grid" id="cores"></div>
+<div class="arrow">↕ Ruby sequencer · 普通请求、数据和权限消息</div>
+<div class="bus">NoC ＋有限消息队列 · DATA / 请求 / ACK</div>
+<div class="arrow">↕</div>
+<div class="llc"><div class="llc-label"><strong>共享 LLC：tag / 一致性控制 ＋ native H/S 数据端点</strong><span class="small" id="llcTotal"></span></div><div class="bank-grid" id="banks"></div></div>
+<div class="arrow">↕ 目录跟踪持有者与最终内存责任</div>
+<div class="dir-grid" id="dirs"></div><div class="arrow">↕</div>
+<div class="dram" id="memory"></div>
+</div>
+<div class="fact-grid"><div class="fact"><span>执行 / 请求来源</span><strong id="cpuFact"></strong></div><div class="fact"><span>每 bank：set × 物理 way</span><strong id="geometryFact"></strong></div><div class="fact"><span>payload / 逻辑 tag 容量</span><strong id="capacityFact"></strong></div></div>
+<p class="annotation" id="sceneNote"></p>
+<div class="table-wrap"><table class="table-wide"><thead><tr><th>应用配置</th><th>物理数据区</th><th>逻辑 tag 预算</th><th>在研究中的角色</th></tr></thead><tbody>
+<tr><td><code>stock4</code></td><td>4 × 1024 × 16 × 64 B = <strong>4 MiB</strong></td><td>4 MiB 行标签</td><td>原始未压缩三层控制组</td></tr>
+<tr><td><code>native4</code></td><td>同为 <strong>4 MiB</strong> native payload</td><td>4 MiB；extra tags = 0</td><td>观察原生端点/协议的代价；默认分配不接纳第二 owner</td></tr>
+<tr><td><code>compactR2</code></td><td>4 × 512 × 16 × 64 B = <strong>2 MiB</strong></td><td>每 set 加 16 tag，共 <strong>4 MiB</strong></td><td>压缩共享候选；默认启用静态 R，能否达到 4 MiB 有效容量取决于数据与配对</td></tr>
+</tbody></table></div>
+<div class="callout"><strong>最关键的区分：</strong>2 MiB payload ＋4 MiB tag 只提供追踪更多行的机会；RAW 数据仍要占完整 tile。额外 tag、ECC、TBE、codec 和控制也都占面积。</div>
+</section>
+
+<section class="section" id="basics">
+<h2><span class="num">02</span>先恢复这几个体系结构概念</h2>
+<div class="terms">
+<div class="term"><b>Cache line：一次管理的数据块</b><p>本项目为 64 B。一次 miss 往往取整行；读写某几个字节也要保证整行最新值与字节使能正确。</p></div>
+<div class="term"><b>Tag 与 data：身份和内容</b><p>tag 回答“缓存里是否追踪这个地址”；data 是实际字节。tag 命中不自动证明 LLC 里的旧字节就是最新值。</p></div>
+<div class="term"><b>Set 与 way：映射与候选位置</b><p>地址先映射到一组 set，再在其 ways 中查找/替换。不同地址落在同组，会产生冲突，即使其他组还有空位。</p></div>
+<div class="term"><b>Bank：增加并行服务机会</b><p>4 bank 可以服务不同请求；同 bank 的阵列端口仍要排队，同 set 准入还可能限制事务重叠。</p></div>
+<div class="term"><b>MESI 与最新数据责任</b><p>M：修改后的独占副本；E：干净独占；S：共享；I：无效。持有最新私有副本的核可能让 LLC 字节过时，回收时必须拿到真实 DATA/ACK。</p></div>
+<div class="term"><b>DATA 与 ACK</b><p>DATA 是实际数据字节；ACK 是动作已完成的确认。若最新值在私有核，只收到确认不能自动替代所需数据。</p></div><div class="term"><b>ROI 与请求生成器</b><p>ROI 是选定的测量区间。Timing CPU 执行应用指令；packet 生成器只发出受控访存，用于隔离数据/协议问题，不能给出应用 IPC。</p></div><div class="term"><b>TBE 与瞬态</b><p>TBE 保存进行中的事务，结束后释放；稳定态是事务已完成，瞬态是仍在等数据或确认。某些转发瞬态不分配 TBE，也需要被准入规则覆盖。</p></div>
+</div>
+<div class="table-wrap"><table><thead><tr><th>你通常说的层级</th><th>当前 Ruby 对象名</th></tr></thead><tbody><tr><td>私有 L1I / L1D</td><td><code>L0Cache_Controller</code></td></tr><tr><td>私有统一 L2</td><td><code>L1Cache_Controller</code></td></tr><tr><td>共享 LLC</td><td><code>L2Cache_Controller</code></td></tr></tbody></table></div>
+<p class="annotation">读代码时要防止把 Ruby 的 <code>L2</code> 误认为通常所说的私有 L2；本项目中它常指共享末级缓存。</p>
+</section>
+
+<section class="section" id="tiles">
+<h2><span class="num">03</span>一个物理 tile 如何放数据</h2>
+<p>MLC 单元承载多个比特，本模型把其数据组织成 H、S 两个逻辑域。每域 payload 为 <strong>32 B</strong>，另有 ECC。两个域的操作有耦合；尤其 H 更新可能影响 S，不能当成两块能随意独立写的 SRAM。</p>
+<div class="grid2"><div>
+<div class="controls" role="group" aria-label="查看tile状态"><button type="button" data-tile="E" aria-pressed="false">E 空</button><button type="button" data-tile="P" aria-pressed="false">P 整行</button><button type="button" data-tile="H" aria-pressed="false">H 单行</button><button type="button" data-tile="S" aria-pressed="false">S 单行</button><button type="button" data-tile="HS" aria-pressed="true">HS 共享</button></div>
+<div class="tile-frame"><h3 id="tileTitle">HS：两个独立逻辑行</h3><div class="domain-pair" id="tileDomains"></div><p id="tileNote" class="annotation"></p></div>
+<p class="annotation">owner 是 tile 内一个逻辑行的元数据记录；<code>main / side</code> 是两个 owner 位置。它们与“哪个 CPU 核持有 M 副本”是不同概念。</p>
+</div><div>
+<div class="card"><h3>压缩不改变程序字节</h3><p>64 B 逻辑行编码后 ≤32 B 才能用单域；RAW 保存完整 64 B。当前格式包括零行、重复字、base-delta，以及可选的 format5。</p><p><strong>format5：</strong>八个 64-bit 值的高 32 位全为零时，无损存为八个 uint32，共 32 B；不满足条件就拒绝这种格式。它不假设所有程序指针都很小。</p></div>
+<div class="callout amber"><strong>零行编码为 0 B，也仍占一个域。</strong>当前不是把多个零行塞进同一个域。压缩格式长度、物理分配单位和实际有效容量要分别看。</div>
+<div class="table-wrap"><table><thead><tr><th>配置的域操作</th><th>周期</th></tr></thead><tbody><tr><td>S 读</td><td>6</td></tr><tr><td>完整 H 感测（含 S→H）</td><td>12</td></tr><tr><td>H 写 / S 写</td><td>30 / 12</td></tr></tbody></table></div>
+<p class="annotation">这些是局部服务假设，不是 CPU 所见命中延迟，也不是物理实现已闭合的数字。按能量计价时，完整 H 读不能再重复加一次 S 读。</p>
+</div></div>
+<details><summary>编码格式与 ECC 的具体预算</summary><div class="table-wrap"><table><thead><tr><th>format</th><th>内容</th><th>编码长度</th></tr></thead><tbody><tr><td>0</td><td>全零</td><td>0 B</td></tr><tr><td>1</td><td>重复 64-bit 字</td><td>8 B</td></tr><tr><td>2 / 3 / 4</td><td>三种 base-delta 格式</td><td>16 / 24 / 20 B</td></tr><tr><td>5（显式开启）</td><td>八个 uint32 零扩展值</td><td>32 B</td></tr><tr><td>15</td><td>RAW</td><td>64 B</td></tr></tbody></table></div><p>每个 32 B 域含四个 64-bit 数据字，各带 8-bit ECC：32 B 数据＋4 B 校验。一个完整 64 B 图像加 64-bit ECC 为 72 B。格式号和 owner 等元数据另计。</p></details>
+<div class="callout blue"><strong>三个 “E” 不要混：</strong>tile 模式 E 是“空”；MESI E 是“干净独占”；策略 E 是“退出伙伴”。tile 的 S 域也不是 MESI 的共享 S 状态。</div>
+</section>
+
+<section class="section" id="bank">
+<h2><span class="num">04</span>LLC 内部：三层代码共同实现机制</h2>
+<div class="flow">
+<div class="module"><div class="label">Protocol / identity</div><h3>① SLICC状态机 ＋逻辑 tag</h3><p>查找地址、追踪私有持有者与瞬态，发送召回/失效/应答，决定何时可推进协议。</p><code>protocol-extra/</code></div>
+<div class="module"><div class="label">Admission / handshake</div><h3>② PactSliccGate</h3><p>将实际消息与有限 native 完成对应，处理回收、DATA/ACK、同 set 准入及元数据保留/退出。</p><code>slicc_gate.cc</code></div>
+<div class="module"><div class="label">Data interface</div><h3>③ PactRubyData</h3><p>有限异步数据接口，把真实请求送入 native 端点；填入数据只在 commit 后转发，需求读仍感测阵列。</p><code>ruby_data.cc</code></div>
+<div class="module"><div class="label">Policy / semantics</div><h3>④ Manager</h3><p>管理 H/S owner、编码模式、候选共享及物理 victim，生成读/ECC/编程/退出/提交动作计划。</p><code>core/manager.hh</code></div>
+<div class="module"><div class="label">Timed execution</div><h3>⑤ PactMlcCache</h3><p>按时钟调度计划，支付端口、codec/ECC、TBE、RMW、队列与 backing transfer 的依赖和背压。</p><code>mlc_cache.cc</code></div>
+<div class="module"><div class="label">Physical state / protection</div><h3>⑥ H/S ＋保护 TBE</h3><p>H/S 域保存常驻编码数据与 ECC；保护存储保存进行中的最新/目标图像，完成后释放。</p><code>core/tbe_image.hh</code></div>
+</div>
+<p class="annotation">这里按职责拆分；控制与数据操作会交错，前端编码/查找也可重叠。模块编号不表示固定串行流水线或可直接相加的延迟。</p>
+<div class="callout"><strong>没有一份免费的稳定 LLC 全行副本来代替阵列。</strong>协议中的逻辑 tag/权限不应偷偷保存可绕过 H/S 的常驻 DataBlock。临时图像存在于有界接口或保护 TBE 中，必须受时序和容量约束；测试 oracle 的 expected map 只用于检查，不是硬件存储。</div>
+<h3>“8 个条目”其实是不同的资源</h3>
+<div class="table-wrap"><table class="table-wide"><thead><tr><th>资源</th><th>当前常用预算</th><th>不能混为一谈的原因</th></tr></thead><tbody>
+<tr><td>gate 控制身份</td><td>每 bank 8</td><td>关联真实消息、slot、owner/token；不是常驻数据容量</td></tr>
+<tr><td>同 set 一致性身份</td><td>开启准入时每 bank 最多 8</td><td>覆盖包括无 TBE 转发在内的完整瞬态；限制冲突事务并行</td></tr>
+<tr><td>native 事务记录</td><td>每 bank 8，其中 2 个保留逃生用途</td><td>普通请求、返回与维护进展需要预留，不能把全部条目当需求并发</td></tr>
+<tr><td>dirty victim 责任 credit</td><td>每 bank 4；overlap 最多 2 个 victim transfer</td><td>尚未收到真实确认前仍占责任，不能当无限写回缓冲</td></tr>
+<tr><td>保护 TBE RAM</td><td>4 plane × 8 行 × 72 B = <strong>2,304 B/bank</strong></td><td>四 bank 共 9 KiB 逻辑保护存储；物理宏填充、控制和寄存器另计</td></tr>
+<tr><td>Ruby 各控制器的 TBE</td><td>常用配置每控制器 8</td><td>属于协议瞬态资源，与 native 事务和保护图像存储不同</td></tr>
+</tbody></table></div>
+<p>编码、解码、ECC 等使用有限流水线和输入/输出背压，II=1 的单元也受占用槽限制。当前普通编码约 2 周期、解码约 1 周期，保护 plane 为独立 1R/1W；这些实现假设仍需要完整硬件时序与面积表征。</p>
+</section>
+
+<section class="section" id="request">
+<h2><span class="num">05</span>一次请求究竟发生什么</h2>
+<ol class="ordered-flow">
+<li><strong>私有缓存先服务</strong><br>普通读写先查 L1/L2。命中可直接完成；缺失才产生 Ruby 消息。CPU 本地写不一定立刻写到 LLC。</li>
+<li><strong>查逻辑 tag 与权限</strong><br>LLC tag、目录和协议状态判断数据在哪里、谁能修改、是否存在尚未完成的事务。</li>
+<li><strong>取得最新图像与事务身份</strong><br>需要时召回真实私有 DATA，或获得可证明阵列有效的 ACK；gate 为实际消息关联 native 操作。</li>
+<li><strong>读或规划受保护更新</strong><br>读需感测、ECC 和解码；更新需编码、选择 H/S/RAW 和 E/R，并准备有限 TBE。</li>
+<li><strong>等待真实依赖后执行</strong><br>保护最新值、等待必要 DATA/ACK；资源有空后才能执行破坏性 H/S 编程，不能从软件对象免费拿到最新值。</li>
+<li><strong>提交并释放责任</strong><br>发布物理 owner 与协议 tag 状态，完成对应消息/应答，再释放身份、TBE 和写回责任。</li>
+</ol>
+<h3>为什么一个操作完成了，请求仍可能卡住？</h3>
+<p>一次 LLC 替换可能在处理目标 A 时，先为 victim B 发起 native 读。B 已物理完成却尚未被当前消息消费；如果重新检查 A 的准入时，把同 set 的 B 当成另一笔冲突，就可能挡住自己。</p>
+<div class="callout blue"><strong>已合入的 held-victim 修复：</strong>只允许“同一个真实队列头、相同 owner”的消息消费自己持有的 victim 完成；其他消息仍受限。小型 Linux 和定向对照验证了这一等待形状的修复，完整大输入及任意交错的进展保证尚未成立。</div>
+<p class="annotation">因此不能只数 TBE，也不能仅调大 watchdog；要核对实际消息身份、队列头、submit/consume 生命周期和完整瞬态。</p>
+</section>
+
+<section class="section" id="policy">
+<h2><span class="num">06</span>H 更新时：退出 E，还是恢复 R？</h2>
+<p>下面假设 A 在 H，伙伴 B 的<strong>最新值为脏数据、可能仍在另一个核</strong>。切换策略和 B 的最新格式，逐步看责任如何转移。这是协议依赖示意，不是周期精确仿真。</p>
+<div class="policy-head"><div class="controls" role="group" aria-label="选择伙伴策略"><button type="button" data-policy="r" aria-pressed="true">恢复 R</button><button type="button" data-policy="e" aria-pressed="false">退出 E</button></div><label class="check"><input id="rawPartner" type="checkbox">B 最新值已变成 RAW（64 B）</label></div>
+<div class="step-track" aria-hidden="true" id="stepTrack"></div>
+<div class="policy-stage" aria-live="polite"><span class="step-no" id="policyStepNo"></span><h3 id="policyTitle"></h3><p id="policyText"></p></div>
+<div class="policy-world"><div class="tile-frame"><strong>共享 tile 的逻辑状态</strong><div class="domain-pair" id="policyDomains"></div></div><div class="policy-stores"><div class="store" id="privateStore"><b>核 1 的 B</b><span></span></div><div class="store" id="tbeStore"><b>保护 TBE</b><span></span></div><div class="store" id="memoryStore"><b>内存责任</b><span></span></div><div class="store" id="tagStore"><b>B 的 LLC tag</b><span></span></div></div></div>
+<div class="step-buttons"><button type="button" id="previousStep">← 上一步</button><span class="small" id="stepCounter"></span><button type="button" id="nextStep">下一步 →</button></div>
+<div class="grid2" style="margin-top:20px"><div class="card"><h3>R 想换来什么？</h3><p>保留 B，避免后续 miss 和重复内存传输。代价包括伙伴保护、读/ECC/编码、S 重新写入及标签保留握手；复用不足时可能不划算。</p></div><div class="card"><h3>RAW 回退为什么不能删？</h3><p>LLC 旧伙伴可能很容易压缩，私有最新值却已经是 64 B RAW。R 必须以召回后的最新值为准，不能恢复旧图像或硬塞进 32 B S 域。</p></div></div>
+<details><summary>最近一次真正触发 R 的小例，覆盖了什么？</summary><p>两核、单 bank、1 KiB payload 的 33 请求用例中，4 次保留尝试形成 3 次 R 与 1 次最新 RAW 付费 E。来源分别包括脏私有 DATA、干净独占 ACK、共享阵列图像。全字节、最终 RAM、资源与物理→元数据→响应顺序检查通过。</p><p>完整内存活动 E/R 为 16 读 4 写 / 13 读 3 写；R 同时多做 5 次 S 读，并改变 codec/ECC/TBE 工作。它证明路径与代价，不代表应用或 SOTA 胜出。<span class="small">查看原始证据摘要（本地留存）</span>。</p></details>
+</section>
+
+<section class="section" id="allocation">
+<h2><span class="num">07</span>容量缺口：两层替换要一起看</h2>
+<div class="grid2"><div class="card"><h3>逻辑标签层：Grouped LRU</h3><p>在 Ruby tag way 中选择逻辑地址，保留原 LRU 的先后次序及同 tick 平局；应用可关闭影子时间戳 oracle。标签 way 数可能是 <code>物理 way + extra tags</code>。</p></div><div class="card"><h3>物理 tile 层：Manager cursor</h3><p>先尝试共享 H，再找空 tile；没有可用候选时按物理 cursor 回退。一个 HS victim 可能一次移除两条 owner；它与逻辑 tag LRU 是不同决策。</p></div></div>
+<p>当前本地策略会用 <code>phase % 4</code> 为一部分新压缩分配建立 H 基座，并限制 probation 数；共享候选主要接受 H，还检查其已有写历史（例如 main.writes≤1）。S 单行不能在当前一致性配置中免费升成 H，因此会出现大量 S 碎片。</p>
+<div class="callout"><strong>实际反例：</strong>20% RAW 的 160 行工作集，按槽位可用 32 RAW＋32 HS＋64 S 放入 128 tile；预热结束实际只有 32 RAW＋24 HS＋72 S，共 152 行。需要把配对、H 种子和物理替换一起看。这个可行布局还不等于已实现的免费重排。</div>
+<p class="annotation">测量结束虽然仍为 152 行，具体 owner 已变化，缺失的数据类型也变化。单个快照、相同人口或全局空闲量，都不能替代时间加权的有效容量与真实命中收益。</p>
+<p class="annotation">四 bank 配置使用四个独立 LLC 端点，每个 <code>PactMlcCache</code> 对象内部 <code>banks=1</code>；外部低两位由 Ruby 选端点，<code>external_bank_bits=2</code> 用于继续计算 set。四份 CSV 的内部 bank 都可能是0，分析时仍要按对象名区分外部 bank。</p><h3>小工具：物理地址如何选 bank / set</h3>
+<div class="code-line">line = physical_address / 64<br>bank = line mod banks<br>set = floor(line / banks) mod sets_per_bank<br>同组步长 = 64 × banks × sets_per_bank</div>
+<div class="mapping" style="margin-top:16px"><div><label for="addressInput"><strong>物理地址（十六进制或十进制）</strong></label><input id="addressInput" value="0x1840" spellcheck="false" inputmode="text"><p class="annotation">使用第 01 节当前选中的几何。此计算针对物理地址；Linux 程序的虚拟指针需先经过地址翻译。</p><div class="error" id="addressError" role="status"></div></div><div class="map-result" aria-live="polite"><p id="mapGeometry"></p><p>bank <code id="mapBank"></code>　set <code id="mapSet"></code>　行内偏移 <code id="mapOffset"></code></p><p>下一个同组地址：<code id="mapNext"></code></p><p>同组步长：<code id="mapStride"></code></p></div></div>
+</section>
+
+<section class="section" id="state">
+<h2><span class="num">08</span>源码里有，不代表当前都开启</h2>
+<p>以下区分<strong>已接通的底座、主应用配置的默认值和显式实验机制</strong>。近期小例常主动打开准入/format5，不能把它们当成主包应用入口的默认状态。</p>
+<div class="table-wrap"><table class="table-wide"><thead><tr><th>机制</th><th>主应用配置 / 状态</th><th>读代码时的解释</th></tr></thead><tbody>
+<tr><td>原生 H/S、ECC、保护 TBE、有限调度</td><td><span class="pill-on">已接通</span></td><td>是研究底座；在 gem5 中支付实际时钟、队列和依赖</td></tr>
+<tr><td>local policy / writeback overlap</td><td><span class="pill-on">启用</span></td><td>本地无 region predictor 策略；至多两个 victim transfer 重叠</td></tr>
+<tr><td>region predictor / delta</td><td><span class="pill-off">关闭</span></td><td>保留历史研究模块，不属于这批默认 native 配置</td></tr>
+<tr><td>静态 R</td><td><span class="pill-candidate">compactR2 开启</span></td><td>native4 关闭；compactR2 为显式候选，最新小 benchmark 主对照使用 E</td></tr>
+<tr><td>format5 / 同 set 准入 / held-head 逃生</td><td><span class="pill-candidate">显式选择</span></td><td>应用默认不全开；held-head修复与Linux开关入口均已合入。近期 packet 小例按配置开启</td></tr>
+<tr><td>reuse tracking / 自适应 R selector</td><td><span class="pill-off">默认关闭</span></td><td>代码提供复用、责任和资源启发式；不能当成已验证优于静态 R 的统一方案</td></tr>
+<tr><td>tag-only / data-only drop</td><td><span class="pill-candidate">实验功能</span></td><td>支持真实私有责任与干净/共享返回；主应用默认关闭，尚非完整 AOS/ARS</td></tr>
+<tr><td>迁移 M / 压力 S→H 提升</td><td><span class="pill-candidate">未纳入完整一致性候选</span></td><td>相关阵列原型/功能存在，不能把非一致性实验开关直接强开到 coherent 路径</td></tr>
+<tr><td>完整 RTL / 布局布线 / 全缓存 W、J</td><td><span class="pill-off">尚未闭合</span></td><td>组件 RTL/综合和宏成本提案有验证；不能与另一份源码的最好时间合成一项成绩</td></tr>
+</tbody></table></div>
+<div class="callout amber"><strong>目前的主要缺口：</strong>容量配对碎片、完整应用交错进展、完整面积/能量账，以及与公开论文 benchmark 条件匹配。小例的内部收益不能直接写成“超过 SOTA”。</div>
+</section>
+
+<section class="section" id="optimize">
+<h2><span class="num">09</span>准备手动优化，先定位职责</h2>
+<div class="table-wrap"><table class="table-wide"><thead><tr><th>要改的问题</th><th>主要源码</th><th>优先验证</th></tr></thead><tbody>
+<tr><td>H 种子 / 配对 / 物理 victim</td><td><a href="../../core/manager.hh"><code>core/manager.hh</code></a></td><td>约200行 H候选、237行cursor、347行种子；实际 owner、miss、H操作和退出成本</td></tr>
+<tr><td>逻辑标签替换</td><td><a href="../../core/grouped_lru.hh"><code>grouped_lru.hh</code></a></td><td>逻辑 tag 与物理 tile 决策是否协调；同 tick 平局、失效和候选顺序</td></tr>
+<tr><td>R/E 的选择</td><td><a href="../../core/restore_selector.hh"><code>restore_selector.hh</code></a>、<a href="../../overlay/src/pact/mlc_cache.cc"><code>mlc_cache.cc</code></a></td><td>真实复用、私有最新值、RAW fallback、静态 R 强对照；保护与编码也收费</td></tr>
+<tr><td>压缩格式</td><td><a href="../../core/codec.hh"><code>codec.hh</code></a>、<a href="../../core/tbe_image.hh"><code>tbe_image.hh</code></a></td><td>全部字节、拒绝/RAW回退、格式位、ECC、检查点语义和物理宽度</td></tr>
+<tr><td>流水线、端口、并行</td><td><a href="../../overlay/src/pact/mlc_cache.cc"><code>mlc_cache.cc</code></a></td><td>II、有限队列、输出背压、producer/consumer依赖、TBE plane和实际ACK</td></tr>
+<tr><td>一致性 / 进展</td><td><a href="../../overlay/src/pact/slicc_gate.cc"><code>slicc_gate.cc</code></a>、<a href="../../protocol-extra/PACT_Native-L2cache.sm"><code>PACT_Native-L2cache.sm</code></a></td><td>真实队列头/owner/token，所有瞬态，DATA/ACK，最新数据责任与同set交错</td></tr>
+</tbody></table></div>
+<p>一次只改清楚一个假设，用独立 checkout 和对应构建。先确认相关字节/协议小例，再比较内存传输、阵列/codec/TBE 活动和完成时间；容量、延迟、能量与面积分别立账。独立确认种子 <code>81001～81005</code> 仍保留。</p>
+<details><summary>为什么暂时不能把旧 PPA 数字并进当前架构成绩？</summary><p>Data/ECC、tag/owner、替换元数据、保护 TBE、codec、队列、控制/NoC 都需要同一实现边界。已有 TBE 拆 lane/宏填充提案尚未替换当前 native/RTL结构；部分保守面积子集也已经超过旧靶值。逻辑字节数与 host 对象大小不是硅面积，操作次数不是瓦特/焦耳。应在同工艺、电压、频率、活动率、容量与工作负载下完成对照。</p></details>
+</section>
+
+<section class="section" id="sources">
+<h2><span class="num">10</span>当前代码与证据入口</h2>
+<div class="source-list">
+<a href="../../README.md"><b>当前最终源码</b><span>7ef已集成版本；构建、协议、测试和运行入口</span></a>
+<a href="../../benchmarks/reuse/README.md"><b>容量与重复访问 benchmark</b><span>九种小输入；默认只跑非零10% RAW两组</span></a>
+<a href="../../configs/native_factory.py"><b>系统接线：native_factory.py</b><span>真实协议、gate/store/cache连接、四目录与双DRAM通道</span></a>
+<a href="../../configs/full_system.py"><b>主应用配置：full_system.py</b><span>CPU、层级、几何、开关、共同冷检查点和ROI</span></a>
+<span class="small"><b>非零/RAW混合容量证据</b><span>字节、内存/LLC活动、初始化与最终flush的完整账</span>（本地留存）</span>
+<span class="small"><b>最新 R/E 实际路径证据</b><span>3次恢复、1次RAW回退及实际资源代价</span>（本地留存）</span>
+</div>
+<p>小 benchmark 在仓库根目录构建后执行：</p><div class="code-line"><code>python3 benchmarks/reuse/run.py --project .</code></div>
+<p class="annotation">交接入口核对源码、二进制、构建配置和上游身份；输出包含字节/RAM、真实内存流量及端口/流水线/TBE检查。默认不下载镜像或启动大应用。18次包装运行与1,800份历史CSV一致，重复验证不增加独立研究正例数。</p>
+<p class="small">本报告以当前源码和已核验结果为依据；原始实验记录与哈希留在本地，未随此次源码上传。所有图示为解释架构的逻辑示意，未表示芯片物理版图。自动研究已停止；发布前只重跑入口小例与完整性检查，效果数值来自已有核验记录。</p>
+</section>
+<footer class="footer">Ptr-SliCE · 整体架构报告 · HTML离线版 · 2026-11-14<br>今后的报告按用户要求使用HTML交付。本页仅携带介绍内容，实验与构建产物由本地保留或重新生成。</footer>
+</main></div>
+<script>
+'use strict';
+const scenes={app:{cores:4,banks:4,sets:512,ways:16,private1:'L1I/D 各32 KiB · 4路',private2:'私有L2 256 KiB · 8路',bankText:'512 set ×16 tile',payload:'2 MiB',tags:'4 MiB',cpu:'TimingSimpleCPU',memory:'双通道 DDR4-2400 · 3 GiB 系统内存',note:'当前显示 compactR2 应用候选：4核3GHz，详细ROI使用基于TimingSimpleCPU的PactStoppedTimingCPU；KVM只加速启动并建立共同冷起点。应用脚本默认先跑stock4/native4，compactR2需要显式选择。按序Timing CPU与O3乱序CPU的内存并行不同，不能只匹配核数和频率；图中省略ROM/I/O等启动辅助路径。'},tiny:{cores:4,banks:4,sets:2,ways:16,private1:'L1D 256 B · 2路',private2:'私有L2 256 B · 2路',bankText:'2 set ×16 tile',payload:'8 KiB',tags:'16 KiB',cpu:'普通packet字节oracle',memory:'SimpleMemory · 30 ns · 4 MiB 系统内存',note:'默认可移植小benchmark：四个普通请求源连接真实Ruby/private层次，各固定一个bank；不执行x86应用指令。比较S-only与H/S-E，显式开启format5和两项进展开关；用于容量、数据、资源与活动对照。'},restore:{cores:2,banks:1,sets:4,ways:4,private1:'L1D 128 B · 1路',private2:'私有L2 256 B · 2路',bankText:'4 set ×4 tile',payload:'1 KiB',tags:'2 KiB',cpu:'33个普通CPU请求',memory:'SimpleMemory · 30 ns · 1 MiB 系统内存',note:'最新R/E定向用例：两个核使用同一个native LLC bank，私有最新伙伴通过真实协议召回。只切换restore_sibling；3次R完成、1次RAW付费E。几何用于隔离机制，TBE/tag/控制成本没有包含在1KiB payload里。'}};
+let scene='app';const byId=id=>document.getElementById(id);
+function renderScene(){const c=scenes[scene];byId('cores').innerHTML=Array.from({length:c.cores},(_,i)=>`<div class="core"><strong>核 ${i}</strong><span>${scene==='app'?'Timing CPU':'普通请求源'}</span><div class="private"><span>${c.private1}</span><span>${c.private2}</span></div></div>`).join('');byId('banks').innerHTML=Array.from({length:c.banks},(_,i)=>`<div class="bank"><strong>Bank ${i}</strong><span>${c.bankText}</span></div>`).join('');byId('dirs').innerHTML=Array.from({length:c.banks},(_,i)=>`<div class="dir">目录 ${i} · 实际权限/责任</div>`).join('');for(const id of ['cores','banks','dirs'])byId(id).style.gridTemplateColumns=id==='cores'&&c.cores===2?'repeat(2,minmax(0,1fr))':id!=='cores'&&c.banks===1?'repeat(1,minmax(0,1fr))':'';byId('memory').textContent=c.memory;byId('llcTotal').textContent=`${c.payload} payload / ${c.tags} tags`;byId('cpuFact').textContent=c.cpu;byId('geometryFact').textContent=`${c.sets} × ${c.ways}`;byId('capacityFact').textContent=`${c.payload} / ${c.tags}`;byId('sceneNote').textContent=c.note;document.querySelectorAll('[data-scene]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)));renderAddress();}
+document.querySelectorAll('[data-scene]').forEach(b=>b.addEventListener('click',()=>{scene=b.dataset.scene;renderScene();}));
+function domain(letter,label,kind=''){return `<div class="domain ${kind||letter.toLowerCase()}"><b>${letter} 域</b><span>${label}</span><small>32 B payload ＋4 B ECC</small></div>`;}
+const tiles={E:{title:'E：tile为空',h:['空','empty'],s:['空','empty'],note:'没有有效owner；不是MESI的独占E。'},P:{title:'P：同一条逻辑行占两个域',h:['A 的前32 B','h'],s:['A 的后32 B','s'],note:'当前delta关闭的配置中，这是64 B RAW。历史delta模块也曾用P表示基底＋差分。'},H:{title:'H：一条压缩行，等待可配伙伴',h:['A：64 B → ≤32 B','h'],s:['空','empty'],note:'只有一个main owner；符合共享准入时，可再接一条S伙伴。'},S:{title:'S：单行使用Soft域',h:['未用于独立owner','empty'],s:['A：64 B → ≤32 B','s'],note:'单个逻辑owner记录在main位置；当前coherent配置没有免费的S→H提升。'},HS:{title:'HS：两个独立逻辑行',h:['A：64 B → ≤32 B','h'],s:['B：64 B → ≤32 B','s'],note:'main=A、side=B；共享一个64 B payload tile。H更新时必须保护或退出B。'}};
+function renderTile(mode){const t=tiles[mode];byId('tileTitle').textContent=t.title;byId('tileDomains').innerHTML=domain('H',...t.h)+domain('S',...t.s);byId('tileNote').textContent=t.note;document.querySelectorAll('[data-tile]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tile===mode)));}
+document.querySelectorAll('[data-tile]').forEach(b=>b.addEventListener('click',()=>renderTile(b.dataset.tile)));
+let policy='r',step=0;
+function setStore(id,text,state=''){const node=byId(id);node.className='store'+(state?' '+state:'');node.querySelector('span').textContent=text;}
+function renderPolicy(){const raw=byId('rawPartner').checked;const retain=policy==='r'&&!raw;const titles=['A更新到来；B可能仍在私有缓存','冻结事务身份，发起真实召回','先保护B的最新值',policy==='e'?'E：把B安全退出':raw?'最新B为RAW：R必须回退E':'R：最新B可压缩，准备保留','授权后执行破坏性H更新',retain?'恢复S → commit → tag保留 → 应答':'A提交；B已退出，责任闭合'];const text=['LLC里原有的B可能过时，不能凭旧格式假定恢复一定成功。','为实际消息保持有限身份，阻止冲突更新；向真实持有者/共享者请求数据和确认。','本示例中B为脏私有值：真实DATA先进入保护TBE，并等待所需ACK。不能用旧阵列图像代替。',policy==='e'?'把B最新值交给实际写回路径并等待确认，再移除其共享/标签责任。':raw?'最新完整值需要64 B，放不进32 B S域。支付召回和编码后走合法退出，不保留错误伙伴。':'重新编码受保护的最新B，并取得保留授权。稍后必须真的把B写回S域，不能只留下tag。','最新B已受保护或已退出；此时才允许H写。H改变后的S内容不能被直接当成有效B。',retain?'S物理写完成后发布双owner；协议完成tag-kept握手，随后才能响应并释放保护。':'B已安全交接到内存；提交A并释放事务。后续访问B可能需要再次获取数据。'];byId('policyTitle').textContent=titles[step];byId('policyText').textContent=text[step];byId('policyStepNo').textContent=`STEP ${String(step+1).padStart(2,'0')}`;byId('stepCounter').textContent=`${step+1} / 6`;byId('stepTrack').innerHTML=Array.from({length:6},(_,i)=>`<span class="step-dot ${i<=step?'on':''}"></span>`).join('');const h=step>=4?'A 最新值':'A 旧值';let s='B 旧值（可能过时）',kind='s';if(step===4){s=retain?'受H影响，等待恢复':'B已退出';kind=retain?'pending':'empty';}if(step===5){s=retain?'B 最新值（已恢复）':'空';kind=retain?'s':'empty';}byId('policyDomains').innerHTML=domain('H',h,'h')+domain('S',s,kind);setStore('privateStore',step<2?'可能持有最新脏B':'DATA已返回 / 确认闭合',step<2?'active':'');setStore('tbeStore',step<2?'尚未获得最新B':step<5?'持有B最新保护图像':'提交后释放',step>=2&&step<5?'active':'');const exited=!retain&&step>=3;setStore('memoryStore',exited?'B最新值已交接并确认':'仍需跟踪最终写回责任',exited?'paid':'');setStore('tagStore',exited?'B标签/责任已退出':step===5?'保留B：恢复已完成':'仍由事务保护 / 冻结',step===5&&retain?'active':'');byId('previousStep').disabled=step===0;byId('nextStep').disabled=step===5;document.querySelectorAll('[data-policy]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.policy===policy)));}
+document.querySelectorAll('[data-policy]').forEach(b=>b.addEventListener('click',()=>{policy=b.dataset.policy;renderPolicy();}));byId('rawPartner').addEventListener('change',renderPolicy);byId('previousStep').addEventListener('click',()=>{step=Math.max(0,step-1);renderPolicy();});byId('nextStep').addEventListener('click',()=>{step=Math.min(5,step+1);renderPolicy();});
+function renderAddress(){try{const input=byId('addressInput').value.trim();if(!/^(0[xX][0-9a-fA-F]+|[0-9]+)$/.test(input))throw new Error('请输入非负十六进制或十进制物理地址。');const a=BigInt(input);if(a>=(1n<<64n))throw new Error('此工具接受64-bit范围内的物理地址。');const c=scenes[scene],b=BigInt(c.banks),s=BigInt(c.sets),line=a/64n,stride=64n*b*s;byId('mapGeometry').textContent=`当前几何：${c.banks} bank × ${c.sets} set/bank`;byId('mapBank').textContent=String(line%b);byId('mapSet').textContent=String((line/b)%s);byId('mapOffset').textContent=String(a%64n)+' B';byId('mapNext').textContent=a+stride<(1n<<64n)?'0x'+(a+stride).toString(16):'超过64-bit范围';byId('mapStride').textContent='0x'+stride.toString(16)+' = '+String(stride)+' B';byId('addressError').textContent='';}catch(error){byId('addressError').textContent=error.message;for(const id of ['mapBank','mapSet','mapOffset','mapNext','mapStride'])byId(id).textContent='—';}}
+byId('addressInput').addEventListener('input',renderAddress);renderScene();renderTile('HS');renderPolicy();
+</script>
+</body>
+</html>

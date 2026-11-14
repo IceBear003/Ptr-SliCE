@@ -1,2 +1,0 @@
-BANK_LIVE_PASS checks=33
-rtl/tb_bank_live.sv:91: $finish called at 12730000 (1ps)

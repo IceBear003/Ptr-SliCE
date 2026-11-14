@@ -1,1 +1,0 @@
-{"status":"passed","transactions":2000,"cycles":44595,"checks":677436,"downstream_wait_cycles":7754,"single_faults":1440,"double_pairs":51120,"negative_scenarios":27,"protected_bytes":180,"sticky_fatal_bits":1,"scope":"unit retirement contract; not complete RTL NoC"}

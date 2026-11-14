@@ -1,1 +1,0 @@
-{"status": "passed", "cases": [{"case": "missing", "expected_exit": -6, "unauthorized_init_lines": 0}, {"case": "revoked", "expected_exit": -6, "unauthorized_init_lines": 0}], "scope": "real clone without valid virgin-page authority is rejected; no general in-flight functional write permission"}

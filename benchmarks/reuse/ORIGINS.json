@@ -1,0 +1,67 @@
+{
+  "fixtures": [
+    {
+      "suite": "reuse",
+      "name": "n32",
+      "fixture_file": "fixtures/reuse/n32/fixture.json",
+      "sha256": "e7c6421c2c508eaa8af3e63803ddab23911ce61182d584fcafc3ec8bb283ecef"
+    },
+    {
+      "suite": "reuse",
+      "name": "n36",
+      "fixture_file": "fixtures/reuse/n36/fixture.json",
+      "sha256": "95157a77d31864a759fb6235c0c6bad93b76d7eada2928cf52442832feb415b8"
+    },
+    {
+      "suite": "reuse",
+      "name": "n40",
+      "fixture_file": "fixtures/reuse/n40/fixture.json",
+      "sha256": "3e4c85198d11846884802212d689950db533337ab95fb6216f1c89b15be5aad6"
+    },
+    {
+      "suite": "reuse",
+      "name": "n48",
+      "fixture_file": "fixtures/reuse/n48/fixture.json",
+      "sha256": "7a872c20156b9a305e561b452a22951589252593a0e77b613eda7c4a47dff367"
+    },
+    {
+      "suite": "reuse",
+      "name": "n64",
+      "fixture_file": "fixtures/reuse/n64/fixture.json",
+      "sha256": "a1dbb7e2ccf71a0bcf1580298e875d22af899ffaaa6bf01ceba78b982d8d2de0"
+    },
+    {
+      "suite": "mixed",
+      "name": "raw0",
+      "fixture_file": "fixtures/mixed/raw0/fixture.json",
+      "sha256": "114b50450e4b978b90f162aea2d55c348302c566eb86c10dca0d923bfe48fed9"
+    },
+    {
+      "suite": "mixed",
+      "name": "raw4",
+      "fixture_file": "fixtures/mixed/raw4/fixture.json",
+      "sha256": "e250bf23924ac940368372d0465d158c04c70f3d63c618d6c86749ffc64b67ee"
+    },
+    {
+      "suite": "mixed",
+      "name": "raw8",
+      "fixture_file": "fixtures/mixed/raw8/fixture.json",
+      "sha256": "7288fe2fbcac6c6ab782e066e8d30661ccd7e6f79c768dbfe4ff0b725e6a0c02"
+    },
+    {
+      "suite": "mixed",
+      "name": "raw40",
+      "fixture_file": "fixtures/mixed/raw40/fixture.json",
+      "sha256": "499244d13bb7c10b9b671e31b6be79109e0f765f3d8b487e30e53bdd3002747f"
+    }
+  ],
+  "auditors": {
+    "files": {
+      "check_flush_resource_trace.py": "35a154cc3574d2be4917dc4cd75e329cc1da0cf8b7a5d2d4c2904e47e8c3ebc4",
+      "check_flush_pipeline_trace.py": "694ba7b2b7711898125a4bf081fc9e61575152a8bd220cffa834844e7b637731",
+      "trace_config.py": "5a6e9fe36f736a13ad389548fce34ce0682d195a154ea9caa933e810f9bfda8d",
+      "trace_counter_window.py": "b6dede2d65236cd28b8e00938f5eed298dc2c97ba3158d1d7d37791363d7ff49",
+      "check_flush_tbe_trace.py": "9f3f9a0d7b1522e6764347e4e1033393759334096a2c5474745b3a7dd656dae9"
+    }
+  }
+}

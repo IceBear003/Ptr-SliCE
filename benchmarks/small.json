@@ -1,0 +1,7 @@
+{"schema":1,"kind":"directed_correctness_only","cases":[
+ {"name":"stock4-hierarchy","args":["--design","stock4"]},
+ {"name":"native4-hierarchy","args":["--design","native4"]},
+ {"name":"compactR2-hierarchy","args":["--design","compactR2"]},
+ {"name":"implicit32-pair-off","args":["--design","compactR2","--probe","pair","--set-admission"]},
+ {"name":"implicit32-pair-on","args":["--design","compactR2","--probe","pair","--set-admission","--implicit32"]}
+]}

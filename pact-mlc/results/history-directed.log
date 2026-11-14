@@ -1,2 +1,0 @@
-{"status":"passed","checks":46,"commands":16}
-rtl/tb_history.sv:80: $finish called at 3950000 (1ps)

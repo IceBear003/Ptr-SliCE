@@ -1,1 +1,0 @@
-{"status":"passed","slots":4,"cycles":12071,"checks":82613,"pushes":7318,"pops":7318,"forwards":3213,"simultaneous":4831,"blocked":687,"single_faults":2664,"double_pairs":25560,"fatal_scenarios":5,"fault_checks":75360}
