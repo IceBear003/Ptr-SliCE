@@ -94,7 +94,10 @@
 <p>在两种小例中，单独缩短阵列写的收益大于单独缩短读。把读写一起缩短后，四线程小例的 ROI 略长于只缩短写。阵列延迟同时影响执行顺序和请求重叠，联合收益由实测决定。同一轮 <code>stock4</code> 的 ROI 为 2.931 和 4.153 ms，两种小例中最快的 <code>compactE2</code> 仍分别慢约 4.0% 和 6.0%。</p>
 <p>在另一个两核定向小例里，E/R 都通过 33 个真实 CPU 请求、1,862 次字节检查和 12 行最终 RAM 校验。这个用例覆盖可压缩伙伴的恢复和不可压缩伙伴的回退。E 和 R 分别在 1.521 和 1.422 µs 完成 CPU 请求，关闭 R 使该阶段增加约 7.0%。</p>
 <p>在同一版本完成默认延迟的跑法后，可用其 <code>source</code> 冷检查点单独改读或改写。以下以 GAPBS 的 E 配置为例。</p>
-<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --source results/fs-gap/source --designs compactE2 +  --array-read-cycles 1 --timeout 180 --max-ticks 20000000000 +  --out results/fs-gap-fast-read</code></pre>
+<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json \
+  --source results/fs-gap/source --designs compactE2 \
+  --array-read-cycles 1 --timeout 180 --max-ticks 20000000000 \
+  --out results/fs-gap-fast-read</code></pre>
 <p>改写使用 <code>--array-write-cycles 1</code>。两项同时指定可测联合效果。用 <code>summary.json</code> 里的 ROI 和恢复到输出时间与对应基线比较。</p>
 
 <h2>只恢复标脏伙伴</h2>
@@ -111,19 +114,28 @@
 <p>四线程小例单开此策略时，银行 1 出现重复的 <code>head-conflict</code>，随后触发 Ruby sequencer 的进展断言。用原冷检查点给两组同时加 <code>--set-admission --victim-head-escape</code> 重跑，两组均通过四个 bank 的付费写回和输出校验。表中四线程数据来自这对匹配的运行。</p>
 <p>两核定向用例里，普通 R 完成了 3 次恢复，CPU 请求用时 1.422 µs。仅恢复标脏伙伴与 E 都走了 0 次恢复，CPU 请求用时均为 1.521 µs。三组的 H/S 写数相同，均校验通过最终 12 行 RAM。这个用例说明 LLC 上的干净标记能筛掉部分有延迟收益的恢复。</p>
 <p>同一提交可从默认运行的冷检查点复测此策略。</p>
-<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --source results/fs-gap/source --designs compactR2 +  --restore-dirty-only --timeout 180 --max-ticks 20000000000 +  --out results/fs-gap-dirty-only</code></pre>
+<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json \
+  --source results/fs-gap/source --designs compactR2 \
+  --restore-dirty-only --timeout 180 --max-ticks 20000000000 \
+  --out results/fs-gap-dirty-only</code></pre>
 <p>另一路干净回包省写方案在本版本启动时触发三层协议的适配保护。该方案需要先适配 L0/L1 的返回来源、脏状态与最终持有者，并用脏数据召回和最终写回验证。</p>
 
 <h2>复跑小样例与 GAPBS</h2>
 <p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>
 <pre><code>python3 scripts/build.py --target PACT_RUBY_X86 -j 4 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13
-python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" +  --out workloads/fs-smoke
-python3 scripts/run_fs.py --fixture workloads/fs-smoke/fixture.json +  --designs stock4 native4 compactR2 compactE2 --timeout 180 +  --max-ticks 20000000000 --out results/fs-smoke
+python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
+  --out workloads/fs-smoke
+python3 scripts/run_fs.py --fixture workloads/fs-smoke/fixture.json \
+  --designs stock4 native4 compactR2 compactE2 --timeout 180 \
+  --max-ticks 20000000000 --out results/fs-smoke
 
 git clone https://github.com/sbeamer/gapbs.git workloads/gapbs
 git -C workloads/gapbs checkout 941462c7c42e786e4e006a9211b0576ef78d23f7
-python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" +  --gapbs workloads/gapbs --out workloads/fs-gap
-python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --designs stock4 native4 compactR2 compactE2 --timeout 180 +  --max-ticks 20000000000 --out results/fs-gap</code></pre>
+python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
+  --gapbs workloads/gapbs --out workloads/fs-gap
+python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json \
+  --designs stock4 native4 compactR2 compactE2 --timeout 180 \
+  --max-ticks 20000000000 --out results/fs-gap</code></pre>
 <p>GAPBS 使用单线程、1024 节点的 Kronecker 图、固定源点 0 和一轮 BFS。主机用官方 converter 预生成图。Guest 的 ROI 包含读图、遍历与官方 verifier。使用外部开源代码的固定提交和独立包装程序。<a href="https://github.com/sbeamer/gapbs/tree/941462c7c42e786e4e006a9211b0576ef78d23f7">GAPBS 源码及许可证</a></p>
 <p>逐请求测量需要启用 protobuf 的 gem5 构建、<code>protoc</code> 和 Python <code>protobuf</code>。可在同一 Python 环境执行 <code>python3 -m pip install protobuf</code>，给运行命令加 <code>--trace-core 0</code>，查看结果中的 <code>data_port_union</code>。原始压缩 trace 随请求量增长，优先在上述小例和官方短输入上启用。</p>
 
@@ -134,10 +146,18 @@ python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --designs s
   <li>在授权 Guest 上准备一个 rate 副本和一种输入。用 <code>runcpu --action=runsetup --tune=base --copies=1 --size=test --config=YOUR_CONFIG 505.mcf_r</code> 产生运行目录。让本机已验证的官方输出检查作为 Guest validator，使用 <code>compare.cmd</code> 的全部比较与官方容差。验证器的退出码应在不匹配时为非零，且应检查新鲜输出。<a href="https://www.spec.org/cpu2017/Docs/runcpu.html">SPEC runcpu 手册</a> · <a href="https://www.spec.org/osg/cpu2017/Docs/utility.html#specinvoke">SPEC specinvoke 与 specdiff 手册</a></li>
   <li>在宿主机用 <code>prepare_spec_fs.py</code> 复制 ext4 根分区并注入启动器。默认启动入口 <code>/root/.bashrc</code> 适合 root 自动登录 Guest，其他镜像应把 <code>--boot-hook</code> 指向确实由启动流程调用一次的脚本。Bash 在 KVM 中设置环境，同一个 C 协调进程跨过检查点，固定到 CPU 0，启动并等待 <code>specinvoke</code>，在付费写回后执行验证器和 <code>sha256sum</code>。标准输出应连接到串口。</li>
 </ol>
-<pre><code>python3 scripts/prepare_spec_fs.py --kernel "$KERNEL" --root-image "$SPEC_ROOT_EXT4" +  --spec-root "$GUEST_SPEC_ROOT" --run-dir "$GUEST_RUN_DIR" +  --executable "$GUEST_SPEC_BINARY" --validator "$GUEST_VALIDATOR_SCRIPT" +  --result "$RESULT_FILE_IN_RUN_DIR" --benchmark 505.mcf_r --input test +  --out workloads/mcf-test
-python3 scripts/run_fs.py --fixture workloads/mcf-test/fixture.json +  --designs stock4 native4 compactR2 --timeout 1800 +  --max-ticks 30000000000000 --out results/mcf-test</code></pre>
+<pre><code>python3 -m pip install protobuf
+python3 scripts/prepare_spec_fs.py --kernel "$KERNEL" --root-image "$SPEC_ROOT_EXT4" \
+  --spec-root "$GUEST_SPEC_ROOT" --run-dir "$GUEST_RUN_DIR" \
+  --executable "$GUEST_SPEC_BINARY" --validator "$GUEST_VALIDATOR_SCRIPT" \
+  --result "$RESULT_FILE_IN_RUN_DIR" --benchmark 505.mcf_r --input test \
+  --out workloads/mcf-test
+python3 scripts/run_fs.py --fixture workloads/mcf-test/fixture.json \
+  --designs stock4 native4 compactR2 --trace-core 0 --timeout 1800 \
+  --max-ticks 30000000000000 --out results/mcf-test</code></pre>
 <p>冷检查点统一放在 <code>workbegin</code> 之前，三个设计各自用 Timing 从该点运行。同一套运行方式可在完成首个官方 <code>test</code> 后用于另一个程序。短输入用于验证闭环。做代表性 <code>ref</code> 采样时，要单独定义真实前缀、预热长度、采样区间和权重，当前入口测量完整 <code>workbegin → workend</code>。模拟上限还要覆盖 ROI 后的写回与 Guest 验证阶段。</p>
 <p>保留 3 GiB Guest 配置做首轮。超过 3 GiB 时 x86 的 MMIO 空洞需要多段物理地址覆盖，native 地址检查需相应实现。主机上限 <code>--timeout</code>、启动模拟上限 <code>--boot-max-ticks</code>、恢复后模拟上限 <code>--max-ticks</code> 可独立调整。<code>compactR2</code> 默认静态 R，<code>implicit32</code> 关闭。出现 held-victim 进展问题时，可给对照中的两组 native 设计同时启用 <code>--set-admission --victim-head-escape</code>，作为一组明确记录的配置。</p>
+<p>成功运行后，回传 <code>results/mcf-test/summary.json</code> 即可做首轮对照。文件记录运行开关、工作负载与构建校验和、冷检查点、每组的输出校验和以及 ROI、flush、DRAM 和 CPU 数据端口的指标。CPU 0 的读写占比在 <code>data_port_union.groups</code> 下，<code>all</code> 为该核全部活动、<code>user</code> 为低地址用户态。总端口忙时取 <code>any</code>，避免把可能重叠的读写时间直接相加。</p>
 <p>授权的程序、输入、Guest 镜像、运行日志与原始统计由各组在自己的工作目录保存。仓库包含运行源码及说明。<a href="architecture/index.html">架构与此前实验</a></p>
 </main>
 </body>

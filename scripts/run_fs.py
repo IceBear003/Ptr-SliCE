@@ -519,6 +519,31 @@ def main(args):
         "benchmark": fixture["benchmark"],
         "input": fixture["input"],
         "threads": fixture["threads"],
+        "workload_identity": {
+            key: fixture[key]
+            for key in (
+                "copies",
+                "upstream_commit",
+                "graph_sha256",
+                "guest_executable_sha256",
+                "speccmds_sha256",
+                "compare_cmd_sha256",
+                "spec_executable_sha256",
+                "guest_coordinator_sha256",
+                "guest_validator_sha256",
+                "expected_result_sha256",
+            )
+            if key in fixture
+        },
+        "runner_sha256": sha(Path(__file__)),
+        "run_options": {
+            "trace_core": args.trace_core,
+            "max_ticks": args.max_ticks,
+            "set_admission": args.set_admission,
+            "victim_head_escape": args.victim_head_escape,
+            "implicit32": args.implicit32,
+            "restore_dirty_only": args.restore_dirty_only,
+        },
         "case_contract": contract,
         "checkpoint_identity_sha256": sha(source / "checkpoint-identity.json"),
         "designs": rows,
