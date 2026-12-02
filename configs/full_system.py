@@ -40,6 +40,8 @@ p.add_argument(
 p.add_argument("--max-ticks", type=int, default=30_000_000_000_000)
 p.add_argument("--trace-flush", action="store_true")
 p.add_argument("--trace-core", type=int, choices=range(4))
+p.add_argument("--array-read-cycles", type=int)
+p.add_argument("--array-write-cycles", type=int)
 p.add_argument("--warm-source-negative", action="store_true")
 p.add_argument("--grouped-oracle", action="store_true")
 p.add_argument("--trace-output", action="store_true")
@@ -71,6 +73,12 @@ p.set_defaults(
 a = p.parse_args()
 if a.max_ticks <= 0 or a.max_ticks >= 2**63:
     p.error("--max-ticks must be positive and fit in signed 64 bits")
+array_overrides = (a.array_read_cycles, a.array_write_cycles)
+if any(cycles is not None for cycles in array_overrides):
+    if a.mode != "restore" or a.design == "stock4":
+        p.error("Array latency overrides require a native Timing receiver")
+    if any(cycles is not None and not 0 < cycles < 2**32 for cycles in array_overrides):
+        p.error("Array service durations must be positive 32-bit unsigned values")
 a.cpu_type = "TimingSimpleCPU"
 assert a.num_cpus == a.num_l2caches == a.num_dirs == 4 and a.mem_channels == 2
 assert (
@@ -194,15 +202,19 @@ for obj in s.ruby.descendants():
         )
     if isinstance(obj, MessageBuffer):
         obj.buffer_size = 32 if any(obj is c.nativeCommands for _, c in bindings) else 4
+array_cycles = {
+    "read_soft": 6 if a.array_read_cycles is None else a.array_read_cycles,
+    "read_hard": 12 if a.array_read_cycles is None else a.array_read_cycles,
+    "write_hard": 30 if a.array_write_cycles is None else a.array_write_cycles,
+    "write_soft": 12 if a.array_write_cycles is None else a.array_write_cycles,
+}
 for gate, ctrl in bindings:
     gate.serialize_native_sets = a.set_admission
     if a.victim_head_escape:
         gate.admission_victim_head_escape = True
     gate.cache.implicit32 = a.implicit32
-    gate.cache.read_soft = 6
-    gate.cache.read_hard = 12
-    gate.cache.write_hard = 30
-    gate.cache.write_soft = 12
+    for name, cycles in array_cycles.items():
+        setattr(gate.cache, name, cycles)
 s.switch_cpus = [PactStoppedTimingCPU(cpu_id=i, switched_out=True) for i in range(4)]
 s.output_cpus = [PactStoppedTimingCPU(cpu_id=i, switched_out=True) for i in range(4)]
 for old_group, new_group in [(s.cpu, s.switch_cpus), (s.switch_cpus, s.output_cpus)]:
@@ -448,6 +460,7 @@ else:
         "restore_sibling": a.design == "compactR2",
         "timing_max_ticks": a.max_ticks,
         "trace_core": a.trace_core,
+        "native_array_cycles": array_cycles if bindings else None,
         "drain_ticks": drained - end,
         "output_ticks": output_tick - flush_end,
         "checkpoint_through_output_ticks": output_tick - restored_tick,

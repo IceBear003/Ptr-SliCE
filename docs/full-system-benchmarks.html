@@ -73,7 +73,29 @@
     <tr><td>compactE2</td><td>17.74% / 10.42%</td><td>6.45% / 1.28%</td><td>7.73%</td><td>20.42%</td><td>28.16%</td></tr>
   </tbody>
 </table>
-<p>这个读图加 BFS 小例大部分数据端口时间来自内核。分析面向应用访存的优化时，可查看用户态占比，并结合全部忙时和 ROI 总时间。端口计时从请求被接受开始，到响应送达结束。<code>compactR2</code> 从同一检查点开关跟踪各跑一次，ROI、四个 bank 的 flush 和输出事件的 tick 一致。缩短这些服务时间能带来的应用加速仍需用同初态的延迟消融测量。</p>
+<p>这个读图加 BFS 小例大部分数据端口时间来自内核。分析面向应用访存的优化时，可查看用户态占比，并结合全部忙时和 ROI 总时间。端口计时从请求被接受开始，到响应送达结束。<code>compactR2</code> 从同一检查点开关跟踪各跑一次，ROI、四个 bank 的 flush 和输出事件的 tick 一致。</p>
+
+<h2>阵列读写延迟对执行时间的影响</h2>
+<p>基线的 S/H 读为 6/12 周期，S/H 写为 12/30 周期。<code>--array-read-cycles</code> 和 <code>--array-write-cycles</code> 分别设置 native 阵列的 H/S 读与写服务时间。用一个周期作理想化参数，可直接测应用 ROI 和含写回的总时间对阵列延迟的敏感度。每个用例核对实际运行配置、四个 bank 的物理命令持续时间、最终写回及应用输出。</p>
+<p>两种小例分别固定各自的冷检查点，运行四种 <code>compactE2</code> 延迟。八组均通过输出和四个 bank 的 flush 审计。括号内为相对该输入默认延迟的时间变化。</p>
+<table>
+  <thead><tr><th>输入</th><th>阵列设置</th><th>ROI（ms）</th><th>恢复到输出（ms）</th><th>任一阵列忙时 / ROI</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="4">GAPBS BFS</td><td>默认</td><td>3.184</td><td>3.479</td><td>5.54%</td></tr>
+    <tr><td>读 1 周期</td><td>3.172（−0.38%）</td><td>3.465（−0.40%）</td><td>5.06%</td></tr>
+    <tr><td>写 1 周期</td><td>3.065（−3.75%）</td><td>3.370（−3.11%）</td><td>0.83%</td></tr>
+    <tr><td>读写均 1 周期</td><td>3.049（−4.24%）</td><td>3.347（−3.78%）</td><td>0.30%</td></tr>
+    <tr><td rowspan="4">1 MiB 四线程</td><td>默认</td><td>4.540</td><td>8.614</td><td>6.87%</td></tr>
+    <tr><td>读 1 周期</td><td>4.516（−0.52%）</td><td>8.565（−0.57%）</td><td>6.03%</td></tr>
+    <tr><td>写 1 周期</td><td>4.403（−3.00%）</td><td>8.378（−2.74%）</td><td>1.51%</td></tr>
+    <tr><td>读写均 1 周期</td><td>4.445（−2.08%）</td><td>8.378（−2.74%）</td><td>0.47%</td></tr>
+  </tbody>
+</table>
+<p>在两种小例中，单独缩短阵列写的收益大于单独缩短读。把读写一起缩短后，四线程小例的 ROI 略长于只缩短写。阵列延迟同时影响执行顺序和请求重叠，联合收益由实测决定。同一轮 <code>stock4</code> 的 ROI 为 2.931 和 4.153 ms，两种小例中最快的 <code>compactE2</code> 仍分别慢约 4.0% 和 6.0%。</p>
+<p>在另一个两核定向小例里，E/R 都通过 33 个真实 CPU 请求、1,862 次字节检查和 12 行最终 RAM 校验。这个用例覆盖可压缩伙伴的恢复和不可压缩伙伴的回退。E 和 R 分别在 1.521 和 1.422 µs 完成 CPU 请求，关闭 R 使该阶段增加约 7.0%。</p>
+<p>在同一版本完成默认延迟的跑法后，可用其 <code>source</code> 冷检查点单独改读或改写。以下以 GAPBS 的 E 配置为例。</p>
+<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --source results/fs-gap/source --designs compactE2 +  --array-read-cycles 1 --timeout 180 --max-ticks 20000000000 +  --out results/fs-gap-fast-read</code></pre>
+<p>改写使用 <code>--array-write-cycles 1</code>。两项同时指定可测联合效果。用 <code>summary.json</code> 里的 ROI 和恢复到输出时间与对应基线比较。</p>
 
 <h2>复跑小样例与 GAPBS</h2>
 <p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>

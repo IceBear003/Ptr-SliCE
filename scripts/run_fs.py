@@ -75,6 +75,12 @@ def stage(args, dest, common, contract, mode, design, checkpoint):
         ):
             if enabled:
                 command.append(flag)
+        for cycles, flag in (
+            (args.array_read_cycles, "--array-read-cycles"),
+            (args.array_write_cycles, "--array-write-cycles"),
+        ):
+            if cycles is not None:
+                command.extend([flag, str(cycles)])
     if mode == "restore" and args.trace_core is not None:
         command.extend(["--trace-core", str(args.trace_core)])
     launch = {
@@ -226,7 +232,7 @@ def memory_metrics(stats, result):
     }
 
 
-def array_intervals(path, bank, begin, end, period):
+def array_intervals(path, bank, begin, end, period, cycles_by_op):
     # pact::Op ReadS, ReadH, WriteH and WriteS each hold the bank's array.
     previous_end = 0
     with path.open(newline="") as stream:
@@ -235,7 +241,12 @@ def array_intervals(path, bank, begin, end, period):
             if operation not in (0, 1, 2, 3):
                 continue
             completed = int(row["tick"])
-            issue = completed - period * int(row["duration_cycles"])
+            cycles = int(row["duration_cycles"])
+            require(
+                cycles == cycles_by_op[operation],
+                f"Bank {bank} executed op {operation} in {cycles} cycles",
+            )
+            issue = completed - period * cycles
             require(issue >= previous_end, f"Bank {bank} array operations overlapped")
             previous_end = completed
             if issue >= end:
@@ -268,8 +279,18 @@ def native_array_metrics(dest, result):
             f"Bank {bank} lacks physical flush begin and completion records",
         )
         bank_ticks[bank] = {"read": 0, "write": 0}
+        names = ("read_soft", "read_hard", "write_hard", "write_soft")
+        cycles_by_op = tuple(config.getint(prefix.name, name) for name in names)
+        array_cycles = result.get("native_array_cycles")
+        if array_cycles is not None:
+            require(
+                cycles_by_op == tuple(array_cycles[name] for name in names),
+                f"Array configuration differs for bank {bank}",
+            )
         intervals.append(
-            array_intervals(Path(f"{prefix}.commands.csv"), bank, begin, end, period)
+            array_intervals(
+                Path(f"{prefix}.commands.csv"), bank, begin, end, period, cycles_by_op
+            )
         )
     last = dict.fromkeys(("read", "write", "either"), begin)
     active = dict.fromkeys(last, 0)
@@ -378,6 +399,7 @@ def audit_case(dest, fixture, source, design, decoder=None):
         "checkpoint_through_output_ticks": result["checkpoint_through_output_ticks"],
         "data_timing": port_metrics(stats, result["ROI_ticks"], result["cores"]),
         "data_port_union": trace,
+        "native_array_cycles": result.get("native_array_cycles"),
         "memory": memory_metrics(stats, result),
         "native_array": native_array_metrics(dest, result) if banks else None,
     }
@@ -403,6 +425,15 @@ def main(args):
         "Victim head escape requires set admission",
     )
     require(len(set(args.designs)) == len(args.designs), "Designs must be unique")
+    overrides = (args.array_read_cycles, args.array_write_cycles)
+    require(
+        all(cycles is None or 0 < cycles < 2**32 for cycles in overrides),
+        "Array service durations must be positive 32-bit unsigned values",
+    )
+    require(
+        args.designs != ["stock4"] or all(cycles is None for cycles in overrides),
+        "Array latency overrides require a native design",
+    )
     build = read(args.build_manifest)
     require(
         build["target"] == TARGET
@@ -524,6 +555,16 @@ if __name__ == "__main__":
     parser.add_argument("--set-admission", action="store_true")
     parser.add_argument("--victim-head-escape", action="store_true")
     parser.add_argument("--implicit32", action="store_true")
+    parser.add_argument(
+        "--array-read-cycles",
+        type=int,
+        help="Override both H and S read service cycles in native designs",
+    )
+    parser.add_argument(
+        "--array-write-cycles",
+        type=int,
+        help="Override both H and S write service cycles in native designs",
+    )
     parser.add_argument(
         "--trace-core",
         type=int,
