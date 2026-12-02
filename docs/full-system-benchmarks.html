@@ -164,6 +164,32 @@
   --out results/fs-gap-dirty-only</code></pre>
 <p>另一路干净回包省写方案在本版本启动时触发三层协议的适配保护。该方案需要先适配 L0/L1 的返回来源、脏状态与最终持有者，并用脏数据召回和最终写回验证。</p>
 
+<h2 id="compact-s2">单所有者简化配置</h2>
+<p><code>compactS2</code> 复用单所有者策略。能压到 32 B 的行放入 S。RAW 行仍用同一个物理条目的 H 和 S。一个物理条目只有一个逻辑所有者，更新和淘汰沿用普通一致性流程。物理数据阵列是 2 MiB。<code>compactR2</code> 和 <code>compactE2</code> 都配置 65,536 个标签，<code>compactS2</code> 配置 32,768 个标签，逻辑标签容量由 4 MiB 减为 2 MiB。</p>
+<p>使用同一冷检查点比较 H/S 共享、R/E 选择和单所有者规则。下面用公开的小样例形成一组短对照。</p>
+<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-smoke/fixture.json \
+  --designs stock4 compactR2 compactE2 compactS2 --trace-core 0 --metrics-only \
+  --timeout 140 --max-ticks 25000000000 --out results/fs-compact-compare</code></pre>
+
+<p>下面两组各自使用同一冷检查点。四种配置均通过同一输出校验，三个 native 组均执行四个 bank 的付费 flush。CPU 读写只统计 CPU 0。JVM 行覆盖 KVM 预热后一次 HelloWorld 调用。<code>stock4</code> 的物理阵列为 4 MiB。</p>
+<table>
+  <thead><tr><th>工作负载</th><th>配置</th><th>ROI（ms）</th><th>付费 flush（ms）</th><th>CPU 0 读 / 写忙</th><th>CPU 0 端口忙并集</th><th>任一 LLC bank 忙</th><th>R 恢复 / E 退出</th></tr></thead>
+  <tbody>
+    <tr><td>1 MiB 四线程</td><td>stock4</td><td>3.971</td><td>—</td><td>7.33% / 14.78%</td><td>22.10%</td><td>—</td><td>— / —</td></tr>
+    <tr><td>1 MiB 四线程</td><td>compactR2</td><td>4.532</td><td>0.545</td><td>2.98% / 5.33%</td><td>8.30%</td><td>7.127%</td><td>2025 / 136</td></tr>
+    <tr><td>1 MiB 四线程</td><td>compactE2</td><td>4.562</td><td>0.526</td><td>2.97% / 5.29%</td><td>8.26%</td><td>6.941%</td><td>0 / 2112</td></tr>
+    <tr><td>1 MiB 四线程</td><td>compactS2</td><td>4.104</td><td>0.638</td><td>8.39% / 16.44%</td><td>24.83%</td><td>6.806%</td><td>0 / 0</td></tr>
+    <tr><td>SPECjvm2008 HelloWorld</td><td>stock4</td><td>0.233</td><td>—</td><td>25.16% / 22.17%</td><td>47.32%</td><td>—</td><td>— / —</td></tr>
+    <tr><td>SPECjvm2008 HelloWorld</td><td>compactR2</td><td>0.260</td><td>0.068</td><td>25.52% / 24.05%</td><td>49.57%</td><td>7.293%</td><td>0 / 0</td></tr>
+    <tr><td>SPECjvm2008 HelloWorld</td><td>compactE2</td><td>0.260</td><td>0.068</td><td>25.52% / 24.05%</td><td>49.57%</td><td>7.293%</td><td>0 / 0</td></tr>
+    <tr><td>SPECjvm2008 HelloWorld</td><td>compactS2</td><td>0.258</td><td>0.068</td><td>26.36% / 23.33%</td><td>49.69%</td><td>6.496%</td><td>0 / 0</td></tr>
+  </tbody>
+</table>
+<p>四线程小例里，<code>compactE2</code> 对 <code>compactR2</code> 的 ROI 变化为 +0.66%，<code>compactS2</code> 的变化为 -9.45%。本轮覆盖了 2,025 次保留式恢复及 <code>compactE2</code> 的 2,112 次严格退出。<code>compactS2</code> 的最终 flush 增加 17.04%，从恢复检查点到最终输出的总时间仍缩短 3.86%。JVM 短例里，<code>compactS2</code> 对 <code>compactR2</code> 的 ROI 变化为 -1.01%，相对 <code>stock4</code> 为 +10.72%。该 JVM 片段的 H 写从 1,470 次降到 1,089 次，S 写从 1,094 次增到 1,475 次。阵列写忙占 ROI 的比例从 7.29% 降到 6.49%。标签数量是几何配置，PPA 仍需综合和实测。</p>
+<p>两组共清理 1.10 GiB 已完成校验的追踪。四线程 native 单组在审计前一度生成约 333–339 MiB 追踪。另用模拟时间上限制造一次失败，确认保留了请求和响应追踪。</p>
+
+<p>另跑固定 8 KiB 物理阵列、10 KiB 工作集和 10% RAW 的普通 CPU 请求小例。两组都校验 CPU 返回值、最终 RAM 和付费 flush，并保留同样的标签预算。在四遍测量读中，单所有者为 640 次内存读，H/S-E 为 0 次。初始化、预热、测量和最终 flush 一起计时，H/S-E 为 15.660 µs，单所有者为 21.355 µs，H/S-E 全程缩短 26.67%。这组体现两条可压缩行共用一个物理条目带来的容量收益。</p>
+
 <h2>复跑小样例、磁盘读取、GAPBS 与 CoreMark</h2>
 <p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>
 <pre><code>python3 scripts/build.py --target PACT_RUBY_X86 -j 4 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13
@@ -198,6 +224,8 @@ python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
 python3 scripts/run_fs.py --fixture workloads/fs-coremark/fixture.json \
   --designs stock4 native4 compactR2 compactE2 --trace-core 0 --timeout 165 \
   --max-ticks 30000000000 --out results/fs-coremark</code></pre>
+
+<p>长一点的用例可加 <code>--metrics-only</code>。每组先计算 CPU 请求并集、LLC busy、flush 和输出验证，再自动删除该组的两份 packet trace 及 native CSV。<code>summary.json</code> 和 <code>output-check.json</code> 保存指标及移除的字节数。失败组保留追踪供调试。磁盘空间仍需覆盖单组运行期间生成的最大追踪量。</p>
 
 <h2>接入 SRV2 的 SPEC CPU2017</h2>
 <p>适配器已在合成运行目录中利用同一份冷检查点验证 <code>stock4</code>、<code>native4</code>、<code>compactR2</code>。三组先清除预置旧结果，再由独立程序生成和校验新输出，最后得到相同的期望 SHA-256。两个 native 组同时通过四个 bank 的付费写回审计。<code>stock4</code> 的应用 ROI 为 7.82 ms，整个恢复到输出为 24.41 ms，20 ms 上限会在校验阶段超时。该验证使用合成程序和与 <code>specinvoke</code> 相同的启动接口，官方输入仍待测。</p>

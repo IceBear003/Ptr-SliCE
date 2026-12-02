@@ -19,7 +19,7 @@ from fs_port_timing import load_trace_decoder, measure_data_port
 from prepare_fs_smoke import coremark_signature
 
 ROOT = Path(__file__).resolve().parents[1]
-DESIGNS = ("stock4", "native4", "compactR2", "compactE2")
+DESIGNS = ("stock4", "native4", "compactR2", "compactE2", "compactS2")
 TARGET = "PACT_RUBY_X86"
 CONFIG = ROOT / "configs/full_system.py"
 
@@ -421,9 +421,29 @@ def audit_case(dest, fixture, source, design, decoder=None):
         "data_port_union": trace,
         "native_array_cycles": result.get("native_array_cycles"),
         "restore_dirty_only": result.get("restore_dirty_only", False),
+        "soft_only_compression": result.get("soft_only_compression", False),
+        "logical_tag_capacity_B": result["logical_tag_capacity_B"],
         "memory": memory_metrics(stats, result),
         "native_array": native_array_metrics(dest, result) if banks else None,
     }
+
+
+def prune_passed_traces(dest):
+    traces = sorted(dest.glob("system.ruby.*.csv"))
+    traces.extend(
+        dest / name for name in ("data-requests.trc.gz", "data-responses.trc.gz")
+        if (dest / name).exists()
+    )
+    removed_bytes = 0
+    warnings = []
+    for trace in traces:
+        try:
+            size = trace.stat().st_size
+            trace.unlink()
+            removed_bytes += size
+        except OSError as error:
+            warnings.append(f"{trace.name}: {error}")
+    return {"removed_bytes": removed_bytes, "warnings": warnings}
 
 
 def main(args):
@@ -524,6 +544,9 @@ def main(args):
             row = {"design": design, "status": "failed", "detail": str(error)}
         rows.append(row)
         write(dest / "output-check.json", row)
+        if args.metrics_only and row["status"] == "passed":
+            row["trace_cleanup"] = prune_passed_traces(dest)
+            write(dest / "output-check.json", row)
         print(f"{design}: {row['status']}", flush=True)
     summary = {
         "status": (
@@ -553,6 +576,7 @@ def main(args):
         "runner_sha256": sha(Path(__file__)),
         "run_options": {
             "trace_core": args.trace_core,
+            "metrics_only": args.metrics_only,
             "max_ticks": args.max_ticks,
             "set_admission": args.set_admission,
             "victim_head_escape": args.victim_head_escape,
@@ -627,6 +651,11 @@ if __name__ == "__main__":
         type=int,
         choices=range(4),
         help="Measure non-overlapping data-port timing for one CPU using packet traces",
+    )
+    parser.add_argument(
+        "--metrics-only",
+        action="store_true",
+        help="Remove packet and native CSV traces after each case passes its audits",
     )
     try:
         sys.exit(main(parser.parse_args()))

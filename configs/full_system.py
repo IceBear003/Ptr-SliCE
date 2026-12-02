@@ -34,7 +34,7 @@ p.add_argument("--guest-script", required=True)
 p.add_argument("--workload-manifest", required=True)
 p.add_argument(
     "--design",
-    choices=["native4", "stock4", "compactR2", "compactE2"],
+    choices=["native4", "stock4", "compactR2", "compactE2", "compactS2"],
     default="native4",
 )
 p.add_argument("--max-ticks", type=int, default=30_000_000_000_000)
@@ -96,9 +96,9 @@ disk = Path(a.disk_image).resolve()
 checkpoint = Path(a.checkpoint_dir).resolve()
 assert kernel.is_file() and disk.is_file()
 bindings = []
-compact = a.design in ("compactR2", "compactE2")
+compact = a.design in ("compactR2", "compactE2", "compactS2")
 sets = 512 if compact else 1024
-extra = 16 if compact else 0
+extra = 16 if a.design in ("compactR2", "compactE2") else 0
 if a.design == "stock4":
     install_reference(a, full_system=True)
 else:
@@ -221,6 +221,7 @@ for gate, ctrl in bindings:
     if a.victim_head_escape:
         gate.admission_victim_head_escape = True
     gate.cache.implicit32 = a.implicit32
+    gate.cache.soft_only_compression = a.design == "compactS2"
     gate.cache.restore_dirty_only = a.restore_dirty_only
     for name, cycles in array_cycles.items():
         setattr(gate.cache, name, cycles)
@@ -467,6 +468,7 @@ else:
         "native_extra_tags": extra,
         "logical_tag_capacity_B": 4 * sets * (16 + extra) * 64,
         "restore_sibling": a.design == "compactR2",
+        "soft_only_compression": a.design == "compactS2",
         "restore_dirty_only": a.restore_dirty_only,
         "timing_max_ticks": a.max_ticks,
         "trace_core": a.trace_core,
