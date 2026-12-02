@@ -39,6 +39,7 @@ p.add_argument(
 )
 p.add_argument("--max-ticks", type=int, default=30_000_000_000_000)
 p.add_argument("--trace-flush", action="store_true")
+p.add_argument("--trace-core", type=int, choices=range(4))
 p.add_argument("--warm-source-negative", action="store_true")
 p.add_argument("--grouped-oracle", action="store_true")
 p.add_argument("--trace-output", action="store_true")
@@ -116,6 +117,8 @@ assert 1 <= workload_manifest["threads"] <= a.num_cpus
 managed_guest = workload_manifest.get("guest_protocol") == "ptrslice-fs-v1"
 if managed_guest and a.victim_head_escape and not a.set_admission:
     p.error("--victim-head-escape requires --set-admission")
+if a.trace_core is not None and (not managed_guest or a.mode != "restore"):
+    p.error("--trace-core requires a managed Timing receiver")
 s.voltage_domain = VoltageDomain(voltage=a.sys_voltage)
 s.clk_domain = SrcClockDomain(clock=a.sys_clock, voltage_domain=s.voltage_domain)
 s.cpu = [X86KvmCPU(cpu_id=i, usePerf=False, clk_domain=s.clk_domain) for i in range(4)]
@@ -143,6 +146,19 @@ if managed_guest:
         )
         for _ in range(4)
     ]
+    if a.trace_core is not None:
+        monitor = s.data_monitors[a.trace_core]
+        monitor.requests = MemTraceProbe(
+            manager=monitor,
+            probe_name="PktRequest",
+            trace_file="data-requests.trc.gz",
+            with_pc=True,
+        )
+        monitor.responses = MemTraceProbe(
+            manager=monitor,
+            probe_name="PktResponse",
+            trace_file="data-responses.trc.gz",
+        )
 for cpu, seq in zip(s.cpu, s.ruby._cpu_ports):
     cpu.createThreads()
     cpu.createInterruptController()
@@ -431,6 +447,7 @@ else:
         "logical_tag_capacity_B": 4 * sets * (16 + extra) * 64,
         "restore_sibling": a.design == "compactR2",
         "timing_max_ticks": a.max_ticks,
+        "trace_core": a.trace_core,
         "drain_ticks": drained - end,
         "output_ticks": output_tick - flush_end,
         "checkpoint_through_output_ticks": output_tick - restored_tick,

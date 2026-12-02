@@ -39,10 +39,6 @@ def build_guest_binary(path, source, *options, libraries=()):
     )
 
 
-def build_marker(path):
-    build_guest_binary(path, ROOT / "helpers/fs_marker.c")
-
-
 def prepare(args):
     out = args.out.resolve()
     kernel = args.kernel.resolve(strict=True)

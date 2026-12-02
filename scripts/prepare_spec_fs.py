@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 from fingerprints import binary_fingerprint as sha
-from prepare_fs_smoke import ROOT, build_marker
+from prepare_fs_smoke import ROOT, build_guest_binary
 
 
 def guest_path(name):
@@ -51,35 +51,23 @@ def prepare(args):
     commands = extract(f"{args.run_dir}/speccmds.cmd", "licensed-speccmds.cmd")
     compares = extract(f"{args.run_dir}/compare.cmd", "licensed-compare.cmd")
     binary = extract(args.executable, "licensed-executable")
-    build_marker(out / "marker")
-    guest = out / "guest.sh"
-    shutil.copyfile(ROOT / "helpers/fs_guest.sh", guest)
+    coordinator = out / "spec-guest"
+    build_guest_binary(coordinator, ROOT / "helpers/fs_spec_guest.c", "-D_GNU_SOURCE")
     shutil.copyfile(validator, out / "validate.sh").chmod(0o755)
-    run = out / "run.sh"
-    run.write_text(f"""#!/bin/sh
-set -eu
-export OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=1
-exec taskset -c 0 {args.spec_root}/bin/specinvoke speccmds.cmd
-""")
-    run.chmod(0o755)
     boot = out / "boot.sh"
     boot.write_text(f"""#!/bin/bash
 set -e
 cd {args.spec_root}
 source ./shrc
 cd {args.run_dir}
-rm -f -- {result}
-/opt/ptrslice/marker checkpoint
-/bin/sh /opt/ptrslice/guest.sh /opt/ptrslice/run.sh /opt/ptrslice/validate.sh {result}
-while :; do sleep 100; done
+export LC_ALL=C OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=1
+/opt/ptrslice/spec-guest {args.spec_root}/bin/specinvoke /opt/ptrslice/validate.sh {result}
 """)
     boot.chmod(0o755)
     debug("mkdir /opt", True)
     debug("mkdir /opt/ptrslice", True)
     for source, target in (
-        ("marker", "/opt/ptrslice/marker"),
-        ("guest.sh", "/opt/ptrslice/guest.sh"),
-        ("run.sh", "/opt/ptrslice/run.sh"),
+        ("spec-guest", "/opt/ptrslice/spec-guest"),
         ("validate.sh", "/opt/ptrslice/validate.sh"),
         ("boot.sh", args.boot_hook),
     ):
@@ -102,14 +90,15 @@ while :; do sleep 100; done
                 "kernel_sha256": sha(kernel),
                 "root_image": str(disk),
                 "root_image_sha256": sha(disk),
-                "guest_script": str(guest),
-                "guest_script_sha256": sha(guest),
+                "guest_script": str(boot),
+                "guest_script_sha256": sha(boot),
                 "guest_run_dir": args.run_dir,
                 "guest_result": result,
                 "guest_boot_hook": args.boot_hook,
                 "speccmds_sha256": sha(commands),
                 "compare_cmd_sha256": sha(compares),
                 "spec_executable_sha256": sha(binary),
+                "guest_coordinator_sha256": sha(coordinator),
                 "guest_validator_sha256": sha(validator),
                 "expected_result_sha256": args.expected_result_sha256,
             },
@@ -138,7 +127,7 @@ if __name__ == "__main__":
         "--validator",
         type=Path,
         required=True,
-        help="Guest shell script with the official output check",
+        help="Guest executable or script with the official output check",
     )
     parser.add_argument(
         "--result",
@@ -167,5 +156,10 @@ if __name__ == "__main__":
         parser.error("Expected a lowercase SHA-256 digest")
     try:
         prepare(args)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (
+        OSError,
+        ValueError,
+        argparse.ArgumentTypeError,
+        subprocess.CalledProcessError,
+    ) as error:
         parser.exit(1, f"SPEC fixture: {error}\n")

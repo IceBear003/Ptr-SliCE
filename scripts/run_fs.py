@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 from fingerprints import binary_fingerprint as sha, native_fingerprint
+from fs_port_timing import load_trace_decoder, measure_data_port
 
 ROOT = Path(__file__).resolve().parents[1]
 DESIGNS = ("stock4", "native4", "compactR2", "compactE2")
@@ -74,6 +75,8 @@ def stage(args, dest, common, contract, mode, design, checkpoint):
         ):
             if enabled:
                 command.append(flag)
+    if mode == "restore" and args.trace_core is not None:
+        command.extend(["--trace-core", str(args.trace_core)])
     launch = {
         "mode": mode,
         "design": design,
@@ -292,7 +295,7 @@ def native_array_metrics(dest, result):
     }
 
 
-def audit_case(dest, fixture, source, design):
+def audit_case(dest, fixture, source, design, decoder=None):
     result = read(dest / "fs-result.json")
     banks = [] if design == "stock4" else list(range(4))
     proof = rows_with_prefix(dest / "run.log", "PACT_COLD_EMPTY ")
@@ -362,6 +365,7 @@ def audit_case(dest, fixture, source, design):
         "Guest output digest differs from independent expected value",
     )
     stats = load_stats(dest / "roi-stats.txt")
+    trace = measure_data_port(dest, result, decoder) if decoder else None
     return {
         "design": design,
         "status": "passed",
@@ -373,12 +377,14 @@ def audit_case(dest, fixture, source, design):
         "flush_ticks": sum(row["end_tick"] - row["start_tick"] for row in flushes),
         "checkpoint_through_output_ticks": result["checkpoint_through_output_ticks"],
         "data_timing": port_metrics(stats, result["ROI_ticks"], result["cores"]),
+        "data_port_union": trace,
         "memory": memory_metrics(stats, result),
         "native_array": native_array_metrics(dest, result) if banks else None,
     }
 
 
 def main(args):
+    decoder = load_trace_decoder() if args.trace_core is not None else None
     args.out = args.out.resolve()
     args.binary = args.binary.resolve(strict=True)
     manifest = args.fixture.resolve(strict=True)
@@ -457,7 +463,7 @@ def main(args):
                 design,
                 Path(identity["checkpoint_dir"]),
             )
-            row = audit_case(dest, fixture, identity, design)
+            row = audit_case(dest, fixture, identity, design, decoder)
         except (ValueError, OSError, KeyError) as error:
             row = {"design": design, "status": "failed", "detail": str(error)}
         rows.append(row)
@@ -518,6 +524,12 @@ if __name__ == "__main__":
     parser.add_argument("--set-admission", action="store_true")
     parser.add_argument("--victim-head-escape", action="store_true")
     parser.add_argument("--implicit32", action="store_true")
+    parser.add_argument(
+        "--trace-core",
+        type=int,
+        choices=range(4),
+        help="Measure non-overlapping data-port timing for one CPU using packet traces",
+    )
     try:
         sys.exit(main(parser.parse_args()))
     except (OSError, ValueError, KeyError) as exc:
