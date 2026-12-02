@@ -15,7 +15,7 @@ python3 scripts/verify_package.py
 python3 scripts/test_core.py --cxx g++-13
 ```
 
-[全系统小样例、GAPBS 和 SPEC CPU2017 接入（HTML）](docs/full-system-benchmarks.html) 给出统一冷检查点、输出校验、读写耗时及 SRV2 运行方法。
+[全系统小样例、GAPBS、CoreMark 和 SPEC CPU2017 接入（HTML）](docs/full-system-benchmarks.html) 给出统一冷检查点、输出校验、读写耗时及 SRV2 运行方法。
 
 构建固定 gem5 上游，并跑基础小矩阵：
 

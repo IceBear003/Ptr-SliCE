@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ptr-SliCE 全系统小样例与 SPEC CPU2017 接入</title>
+<title>Ptr-SliCE 全系统小样例、CoreMark 与 SPEC CPU2017 接入</title>
 <style>
   :root { color-scheme: light; color: #173043; background: #f2f6f5; }
   body { font: 16px/1.7 system-ui, sans-serif; margin: 0 auto; padding: 32px 24px 64px; max-width: 960px; }
@@ -55,6 +55,21 @@
   </tbody>
 </table>
 <p>GAPBS 的三组 native ROI 比 <code>stock4</code> 长 7.88%–8.56%。关闭 R 后，<code>compactE2</code> 相对 <code>compactR2</code> 的 ROI 增加 0.20%，恢复到输出时间减少 0.11%。两次短输入均已通过流程校验，GAPBS 只测一轮，<code>compactE2</code> 的小幅时间差需要重复测量。SPEC CPU2017 官方输入的完整闭环和读写占比待在 SRV2 验证。</p>
+
+<h2 id="coremark">CoreMark 短测</h2>
+<p>SPEC Embedded Group 列出的开源 CoreMark 在同一个冷检查点下完成四组全系统测试。每组均通过五项 CRC 校验，三个 native 设计均核验了四个 bank 的付费 flush。使用 4 核、2 MiB 共享 LLC，工作负载固定在 CPU 0。<a href="https://www.spec.org/spec/contact/">SPEC Embedded Group 产品列表</a></p>
+<table>
+  <thead><tr><th>配置</th><th>ROI（ms）</th><th>付费 flush（ms）</th><th>恢复到输出（ms）</th><th>CPU 0 数据读 / 写</th><th>CPU 0 数据端口忙</th><th>任一 native bank 读或写</th><th>DRAM 读 / 写请求</th></tr></thead>
+  <tbody>
+    <tr><td>stock4</td><td>27.052</td><td>—</td><td>28.255</td><td>9.26% / 2.72%</td><td>11.98%</td><td>—</td><td>1,236 / 0</td></tr>
+    <tr><td>native4</td><td>27.058</td><td>0.085</td><td>28.416</td><td>9.26% / 2.72%</td><td>11.98%</td><td>0.110%</td><td>1,236 / 0</td></tr>
+    <tr><td>compactR2</td><td>27.058</td><td>0.064</td><td>28.393</td><td>9.26% / 2.72%</td><td>11.98%</td><td>0.110%</td><td>1,236 / 0</td></tr>
+    <tr><td>compactE2</td><td>27.058</td><td>0.064</td><td>28.393</td><td>9.26% / 2.72%</td><td>11.98%</td><td>0.110%</td><td>1,238 / 2</td></tr>
+  </tbody>
+</table>
+<p>三组 native 的 ROI 一样，比 <code>stock4</code> 长约 0.022%。<code>compactR2</code> 做了 7 次保留式恢复，<code>compactE2</code> 做了 2 次严格退出。两组的 ROI 和付费 flush 时间相同。<code>compactE2</code> 在 ROI 内多发出 2 次 DRAM 读与 2 次 DRAM 写。</p>
+<p>CPU 0 至少一笔数据请求等待响应的时间约占 ROI 的 11.98%，用户态请求约占 ROI 的 11.74%。任一 native LLC bank 正在执行物理读写的时间约占 0.11%。CPU 端口统计覆盖经过 L1、L2、LLC 和 DRAM 的数据请求。阵列忙时仅覆盖实际阵列命令，两项统计回答不同问题。CoreMark 这一小例对 LLC 容量和退出机制施加的压力很低。</p>
+<p>结果来自一次配对短测。固定 2K validation 输入、32 次迭代，五项 CRC 依次为 <code>18f2/e3c1/0747/8d84/984c</code>。gem5 二进制 SHA-256 为 <code>9839f546c57ea0254245b525c3a5ef0f4af7ef9ac7f2c5ce6f1eddce5621dfd6</code>。复跑命令在下方。</p>
 
 <h2>读写时间怎么读</h2>
 <ul>
@@ -120,7 +135,7 @@
   --out results/fs-gap-dirty-only</code></pre>
 <p>另一路干净回包省写方案在本版本启动时触发三层协议的适配保护。该方案需要先适配 L0/L1 的返回来源、脏状态与最终持有者，并用脏数据召回和最终写回验证。</p>
 
-<h2>复跑小样例与 GAPBS</h2>
+<h2>复跑小样例、GAPBS 与 CoreMark</h2>
 <p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>
 <pre><code>python3 scripts/build.py --target PACT_RUBY_X86 -j 4 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13
 python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
@@ -138,6 +153,15 @@ python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json \
   --max-ticks 20000000000 --out results/fs-gap</code></pre>
 <p>GAPBS 使用单线程、1024 节点的 Kronecker 图、固定源点 0 和一轮 BFS。主机用官方 converter 预生成图。Guest 的 ROI 包含读图、遍历与官方 verifier。使用外部开源代码的固定提交和独立包装程序。<a href="https://github.com/sbeamer/gapbs/tree/941462c7c42e786e4e006a9211b0576ef78d23f7">GAPBS 源码及许可证</a></p>
 <p>逐请求测量需要启用 protobuf 的 gem5 构建、<code>protoc</code> 和 Python <code>protobuf</code>。可在同一 Python 环境执行 <code>python3 -m pip install protobuf</code>，给运行命令加 <code>--trace-core 0</code>，查看结果中的 <code>data_port_union</code>。原始压缩 trace 随请求量增长，优先在上述小例和官方短输入上启用。</p>
+
+<p>CoreMark 使用上游 2K validation 输入、单线程和固定 32 次迭代。新增包装只负责固定 CPU 0，以及在原始计时函数处发 ROI 标记。主机原生运行参考程序，生成五项预期 CRC，模拟完成后逐项核对。短跑按模拟 ROI 做比较，CoreMark 官方评分要求至少 10 秒。<a href="https://github.com/eembc/coremark/tree/1f483d5b8316753a742cbf5590caf5bd0a4e4777">固定的 CoreMark 上游源码与规则</a></p>
+<pre><code>git clone https://github.com/eembc/coremark.git workloads/coremark
+git -C workloads/coremark checkout 1f483d5b8316753a742cbf5590caf5bd0a4e4777
+python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
+  --coremark workloads/coremark --out workloads/fs-coremark
+python3 scripts/run_fs.py --fixture workloads/fs-coremark/fixture.json \
+  --designs stock4 native4 compactR2 compactE2 --trace-core 0 --timeout 165 \
+  --max-ticks 30000000000 --out results/fs-coremark</code></pre>
 
 <h2>接入 SRV2 的 SPEC CPU2017</h2>
 <p>适配器已在合成运行目录中利用同一份冷检查点验证 <code>stock4</code>、<code>native4</code>、<code>compactR2</code>。三组先清除预置旧结果，再由独立程序生成和校验新输出，最后得到相同的期望 SHA-256。两个 native 组同时通过四个 bank 的付费写回审计。<code>stock4</code> 的应用 ROI 为 7.82 ms，整个恢复到输出为 24.41 ms，20 ms 上限会在校验阶段超时。该验证使用合成程序和与 <code>specinvoke</code> 相同的启动接口，官方输入仍待测。</p>

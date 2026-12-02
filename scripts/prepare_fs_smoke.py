@@ -3,14 +3,109 @@
 
 import argparse
 import json
-from pathlib import Path
+import re
 import shutil
 import subprocess
+from pathlib import Path
 
 from fingerprints import binary_fingerprint as sha
 
 ROOT = Path(__file__).resolve().parents[1]
 GAP_COMMIT = "941462c7c42e786e4e006a9211b0576ef78d23f7"
+COREMARK_COMMIT = "1f483d5b8316753a742cbf5590caf5bd0a4e4777"
+
+
+def coremark_signature(output):
+    # The guest kernel can insert this UART warning in the middle of a line.
+    output = output.replace("serial8250: too much work for irq4\n", "")
+    fields = re.findall(
+        r"^(seedcrc|\[0\]crc(?:list|matrix|state|final))[ \t]*:[ \t]*(0x[0-9a-f]{4})$",
+        output,
+        re.M,
+    )
+    if (
+        len(fields) != 5
+        or len(dict(fields)) != 5
+        or re.search(r"(?im)^\[\d+\]ERROR", output)
+    ):
+        raise ValueError("CoreMark's five CRC fields did not validate")
+    return dict(fields)
+
+
+def build_coremark(out, source, binary):
+    repo = source.resolve(strict=True)
+    commit = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if (
+        commit != COREMARK_COMMIT
+        or subprocess.run(
+            ["git", "-C", str(repo), "diff", "--quiet", "HEAD"]
+        ).returncode
+    ):
+        raise ValueError(
+            f"Expected an unmodified CoreMark checkout at {COREMARK_COMMIT}"
+        )
+    port = repo / "posix"
+    flags = [
+        "-O2",
+        "-I",
+        str(repo),
+        "-I",
+        str(port),
+        '-DFLAGS_STR="-O2 -static; fixed validation input"',
+        "-DSEED_METHOD=SEED_VOLATILE",
+        "-DVALIDATION_RUN=1",
+        "-DITERATIONS=32",
+    ]
+    kernel_sources = [
+        repo / name
+        for name in ("core_list_join.c", "core_matrix.c", "core_state.c", "core_util.c")
+    ] + [port / "core_portme.c"]
+    control = out / "coremark-reference"
+    subprocess.run(
+        [
+            "cc",
+            "-static",
+            *flags,
+            "-o",
+            str(control),
+            str(repo / "core_main.c"),
+            *map(str, kernel_sources),
+        ],
+        check=True,
+    )
+    expected = coremark_signature(subprocess.check_output([str(control)], text=True))
+    main_object = out / "coremark-main.o"
+    subprocess.run(
+        [
+            "cc",
+            *flags,
+            "-Dmain=ptrslice_coremark_main",
+            "-c",
+            str(repo / "core_main.c"),
+            "-o",
+            str(main_object),
+        ],
+        check=True,
+    )
+    build_guest_binary(
+        binary,
+        ROOT / "benchmarks/fs-coremark.c",
+        *flags,
+        "-D_GNU_SOURCE",
+        str(main_object),
+        *map(str, kernel_sources),
+        "-Wl,--wrap=start_time,--wrap=stop_time",
+    )
+    return {
+        "benchmark": "coremark",
+        "input": "2k-validation-32-iterations",
+        "threads": 1,
+        "upstream_commit": commit,
+        "iterations": 32,
+        "expected_crc": expected,
+    }
 
 
 def build_guest_binary(path, source, *options, libraries=()):
@@ -105,6 +200,8 @@ def prepare(args):
             "upstream_commit": commit,
             "graph_sha256": sha(graph),
         }
+    elif args.coremark:
+        fixture_kind = build_coremark(out, args.coremark, app / "smoke")
     else:
         build_guest_binary(app / "smoke", ROOT / "benchmarks/fs-smoke.c", "-pthread")
         expected = "".join(
@@ -171,10 +268,16 @@ if __name__ == "__main__":
     parser.add_argument(
         "--busybox", type=Path, required=True, help="Static x86-64 BusyBox"
     )
-    parser.add_argument(
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument(
         "--gapbs",
         type=Path,
         help=f"Use GAPBS BFS instead of the built-in smoke. Requires commit {GAP_COMMIT}",
+    )
+    workload.add_argument(
+        "--coremark",
+        type=Path,
+        help=f"Use the short CoreMark validation workload at commit {COREMARK_COMMIT}",
     )
     parser.add_argument("--out", type=Path, required=True)
     prepare(parser.parse_args())

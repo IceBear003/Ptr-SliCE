@@ -16,6 +16,7 @@ import sys
 
 from fingerprints import binary_fingerprint as sha, native_fingerprint
 from fs_port_timing import load_trace_decoder, measure_data_port
+from prepare_fs_smoke import coremark_signature
 
 ROOT = Path(__file__).resolve().parents[1]
 DESIGNS = ("stock4", "native4", "compactR2", "compactE2")
@@ -381,6 +382,18 @@ def audit_case(dest, fixture, source, design, decoder=None):
             "GAPBS did not emit exactly one verified BFS trial",
         )
         digests = [None]
+    elif fixture["benchmark"] == "coremark":
+        actual_crc = coremark_signature(console)
+        require(
+            actual_crc == fixture["expected_crc"]
+            and console.count("PTRSLICE_COREMARK_COMPLETE") == 1
+            and re.findall(r"^Iterations\s*:[ \t]*(\d+)\s*$", console, re.M)
+            == [str(fixture["iterations"])],
+            "CoreMark output differs from the reference CRCs or iteration count",
+        )
+        digests = [
+            hashlib.sha256(json.dumps(actual_crc, sort_keys=True).encode()).hexdigest()
+        ]
     else:
         digests = re.findall(r"^PTRSLICE_GUEST_PASS ([a-f0-9]{64})\s*$", console, re.M)
     require(
@@ -525,6 +538,8 @@ def main(args):
                 "copies",
                 "upstream_commit",
                 "graph_sha256",
+                "iterations",
+                "expected_crc",
                 "guest_executable_sha256",
                 "speccmds_sha256",
                 "compare_cmd_sha256",
