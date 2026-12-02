@@ -261,7 +261,9 @@ python3 scripts/run_fs.py --fixture workloads/fs-coremark/fixture.json \
 <p>旧 gem5 v25.1.0.1 将带 <code>REX.B</code> 的 <code>0x90</code> 解码为 NOP。BusyBox 的环境变量处理使用 <code>49 90</code> 交换 RAX 和 R8，错误解码让程序把环境字符串读成指针，触发段错误。最小指令测试在真实 x86 上通过，同一程序在旧 gem5 的单核 TimingSimpleCPU 中以状态 1 退出。改成同一交换的 ModR/M 编码后，两个环境均通过。由此可在普通 x86 执行中复现，与共享 LLC 设计无关。<a href="https://github.com/torvalds/linux/blob/master/tools/objtool/arch/x86/decode.c">Linux objtool 的 0x90 解码</a></p>
 <p>构建脚本在上游 <code>c8222cc</code> 的精确源码上应用局部修复。<code>REX.B=1</code> 时调度已有的寄存器交换，<code>REX.B=0</code> 时沿用普通 NOP 与模拟的 PAUSE。修复参与源码指纹，构建需用本分支对应的新 manifest。新目录先载入 <code>PACT_RUBY_X86</code> 预设，再构建；已有配置按原流程刷新协议选择。此前表格中的结果保留各自历史二进制的适用范围。</p>
 <p>旧构建上，使用 Ubuntu 的 <code>/bin/dash</code> 运行合成校验脚本，<code>stock4</code>、<code>native4</code> 和 <code>compactR2</code> 都走完了输出校验。这个小例可用于排查脚本环境。正式对照统一使用修复后的构建。</p>
-<p>重编后可执行下面的最小测试。检查模拟进程按退出指令结束，而且没有报告非零的 Guest 退出码。</p>
+<p>从空目录构建的修复版二进制已通过下列最小测试，覆盖 32 位和 64 位交换、普通 NOP 及 PAUSE。二进制 SHA-256 为 <code>dacaaeb0083730166fa3a1771ad6010d44813197c7ae40fd4cd4172b8d08f9c9</code>，配置摘要与归档构建一致。用此前发生 BusyBox 段错误的同一 Guest 镜像和工作负载复测，<code>stock4</code>、<code>native4</code> 和 <code>compactR2</code> 都完成 Timing 和独立输出校验。两个 native 配置均完成四个 bank 的付费写回。</p>
+<p>修复版也复测了 SPECjvm2008 的 250 × 250 SOR 单轮扫描，三个配置均通过逐元素校验。<code>stock4</code>、<code>compactR2</code>、<code>compactS2</code> 的 ROI 分别为 6.780、7.066、7.064 ms。<code>compactR2</code> 的 CPU 读写并集覆盖 24.29% ROI，LLC 阵列读写并集覆盖 2.79%。将 H 写从 30 降到 12 周期，ROI 缩短 1.44%。</p>
+<p>可用下面的命令复跑最小指令测试。检查模拟进程按退出指令结束，而且没有报告非零的 Guest 退出码。</p>
 <pre><code>mkdir -p results/x86-xchg-check
 cc -nostdlib -static -no-pie tests/x86_xchg.S -o results/x86-xchg-check/xchg
 gem5/build/PACT_RUBY_X86/gem5.opt -d results/x86-xchg-check/sim \
