@@ -89,7 +89,7 @@
     "core/tbe_ram.hh": "8340bf4831d602a84ac590abf4e69702e66e5668bd91dffc59c5027641a7dfe8",
     "core/victim_drain.hh": "09f7820beb6698bf986ba8bd3e132ea1ec645969fc263c1e98745e462ba4c0c1",
     "docs/architecture/index.html": "68efda193caf190ea43989e3e1ae3235db50d3ace9b61f99aa723535efa2e066",
-    "docs/full-system-benchmarks.html": "63d0d591144ac555a91214396faf7edf6ae90edf4c6a3263d405e37b06ce1e2d",
+    "docs/full-system-benchmarks.html": "003991b673ad4a4482f436048df62d64ba1a40523fa2a7c3d2b276b02a99cf6c",
     "docs/运行指南.md": "619ec8f552078e608b6be7b4191942ccbc5cded15e91d8d2a784aca90639d670",
     "helpers/fs_spec_guest.c": "0b022ee0ddf26e9559d425507863129157f3322653709934a55e8fc58dc566e2",
     "helpers/pre_roi.c": "9dc2fe50ba1a5d4310ed514c6ef1f00ce4ef4f7e552828d29af614f8b8431eb3",
