@@ -40,6 +40,7 @@ p.add_argument(
 p.add_argument("--max-ticks", type=int, default=30_000_000_000_000)
 p.add_argument("--trace-flush", action="store_true")
 p.add_argument("--trace-core", type=int, choices=range(4))
+p.add_argument("--lean-traces", action="store_true")
 p.add_argument("--array-read-cycles", type=int)
 p.add_argument("--array-write-cycles", type=int)
 p.add_argument("--restore-dirty-only", action="store_true")
@@ -130,6 +131,8 @@ if managed_guest and a.victim_head_escape and not a.set_admission:
     p.error("--victim-head-escape requires --set-admission")
 if a.trace_core is not None and (not managed_guest or a.mode != "restore"):
     p.error("--trace-core requires a managed Timing receiver")
+if a.lean_traces and (not managed_guest or a.mode != "restore" or a.design == "stock4"):
+    p.error("--lean-traces requires a managed native Timing receiver")
 s.voltage_domain = VoltageDomain(voltage=a.sys_voltage)
 s.clk_domain = SrcClockDomain(clock=a.sys_clock, voltage_domain=s.voltage_domain)
 s.cpu = [X86KvmCPU(cpu_id=i, usePerf=False, clk_domain=s.clk_domain) for i in range(4)]
@@ -241,6 +244,13 @@ s.kvm_vm = KvmVM()
 s.exit_on_work_items = True
 root = Root(full_system=True, system=s, sim_quantum=0)
 m5.ticks.setGlobalFrequency("1ps")
+out = Path(m5.options.outdir)
+if a.lean_traces:
+    # Reuse the pinned binary. Its native trace streams open during
+    # instantiation, before Python can start or stop simulation.
+    for gate, _ in bindings:
+        for suffix in ("pipeline", "tbe"):
+            (out / f"{gate.cache.path()}.{suffix}.csv").symlink_to("/dev/null")
 m5.instantiate(str(checkpoint) if a.mode == "restore" else None)
 if bindings:
     bind(s, bindings)
@@ -257,7 +267,6 @@ for gate, ctrl in bindings:
     bound["native_gates"].append(gate.path())
 for names in bound.values():
     names.sort()
-out = Path(m5.options.outdir)
 (out / "cold-binding.json").write_text(json.dumps(bound, indent=2) + "\n")
 s.ruby.finishColdBinding()
 events = []
@@ -472,6 +481,7 @@ else:
         "restore_dirty_only": a.restore_dirty_only,
         "timing_max_ticks": a.max_ticks,
         "trace_core": a.trace_core,
+        "lean_traces": a.lean_traces,
         "native_array_cycles": array_cycles if bindings else None,
         "drain_ticks": drained - end,
         "output_ticks": output_tick - flush_end,

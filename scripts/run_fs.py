@@ -73,6 +73,7 @@ def stage(args, dest, common, contract, mode, design, checkpoint):
             (args.set_admission, "--set-admission"),
             (args.victim_head_escape, "--victim-head-escape"),
             (args.implicit32, "--implicit32"),
+            (args.lean_traces, "--lean-traces"),
         ):
             if enabled:
                 command.append(flag)
@@ -422,6 +423,7 @@ def audit_case(dest, fixture, source, design, decoder=None):
         "native_array_cycles": result.get("native_array_cycles"),
         "restore_dirty_only": result.get("restore_dirty_only", False),
         "soft_only_compression": result.get("soft_only_compression", False),
+        "lean_traces": result.get("lean_traces", False),
         "logical_tag_capacity_B": result["logical_tag_capacity_B"],
         "memory": memory_metrics(stats, result),
         "native_array": native_array_metrics(dest, result) if banks else None,
@@ -577,6 +579,7 @@ def main(args):
         "run_options": {
             "trace_core": args.trace_core,
             "metrics_only": args.metrics_only,
+            "lean_traces": args.lean_traces,
             "max_ticks": args.max_ticks,
             "set_admission": args.set_admission,
             "victim_head_escape": args.victim_head_escape,
@@ -651,6 +654,11 @@ if __name__ == "__main__":
         type=int,
         choices=range(4),
         help="Measure non-overlapping data-port timing for one CPU using packet traces",
+    )
+    parser.add_argument(
+        "--lean-traces",
+        action="store_true",
+        help="Discard native pipeline and TBE diagnostics during simulation",
     )
     parser.add_argument(
         "--metrics-only",

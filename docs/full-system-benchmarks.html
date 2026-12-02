@@ -227,6 +227,25 @@ python3 scripts/run_fs.py --fixture workloads/fs-coremark/fixture.json \
 
 <p>长一点的用例可加 <code>--metrics-only</code>。每组先计算 CPU 请求并集、LLC busy、flush 和输出验证，再自动删除该组的两份 packet trace 及 native CSV。<code>summary.json</code> 和 <code>output-check.json</code> 保存指标及移除的字节数。失败组保留追踪供调试。磁盘空间仍需覆盖单组运行期间生成的最大追踪量。</p>
 
+<h2 id="lean-traces">减少运行期间的追踪空间</h2>
+<p><code>--lean-traces</code> 在 native Timing 组运行期间丢弃逐操作的 pipeline 和 TBE 调试日志。CPU 包追踪、阵列命令、flush、内存计数和其他调试日志照常生成。需要分析 pipeline 或 TBE 的单步行为时，用默认完整追踪。这个设置可以沿用已构建的 gem5 二进制。</p>
+<p>可把 <code>--lean-traces</code> 与 <code>--metrics-only</code> 一起使用。前者降低运行时追踪量，后者在校验通过后清理其余原始追踪，并保留指标、stats 和日志。</p>
+
+<p>同一份 1 MiB 四线程冷检查点的 <code>compactR2</code> 对照中，完整和低追踪分别生成 334.8 MiB 和 101.3 MiB 原始追踪，减少 69.73%。两次的应用 ROI、输出校验、逐请求读写并集、阵列读写忙时和四 bank 的 flush 时间均一致。这里统计数据生成量，运行正式输入时仍需容纳一组保留追踪的峰值。</p>
+
+<h3>GAPBS 上的单所有者对照</h3>
+<p>使用同一份 1,024 节点、10,496 条无向边的图。四组通过 GAPBS 的 BFS verifier，三个 native 组完成四 bank 付费 flush。</p>
+<table>
+  <thead><tr><th>配置</th><th>ROI（ms）</th><th>flush（ms）</th><th>CPU 0 数据读 / 写</th><th>LLC 阵列写忙</th><th>H 写次数</th><th>DRAM 读请求</th></tr></thead>
+  <tbody>
+    <tr><td>stock4</td><td>2.936</td><td>—</td><td>15.98% / 9.60%</td><td>—</td><td>—</td><td>9,348</td></tr>
+    <tr><td>compactR2</td><td>3.216</td><td>0.186</td><td>17.85% / 10.39%</td><td>5.04%</td><td>11,902</td><td>9,669</td></tr>
+    <tr><td>compactE2</td><td>3.222</td><td>0.185</td><td>17.95% / 10.40%</td><td>5.03%</td><td>11,912</td><td>9,766</td></tr>
+    <tr><td>compactS2</td><td>3.177</td><td>0.197</td><td>17.29% / 10.15%</td><td>4.72%</td><td>9,899</td><td>9,355</td></tr>
+  </tbody>
+</table>
+<p><code>compactS2</code> 相对 <code>compactR2</code> 的 ROI 缩短 1.19%，从恢复到最终输出的总时间缩短 0.75%。其 ROI 比 4 MiB <code>stock4</code> 长 8.24%。此图的 <code>compactR2</code> 执行了 124 次伙伴恢复。</p>
+
 <h2>接入 SRV2 的 SPEC CPU2017</h2>
 <p>适配器已在合成运行目录中利用同一份冷检查点验证 <code>stock4</code>、<code>native4</code>、<code>compactR2</code>。三组先清除预置旧结果，再由独立程序生成和校验新输出，最后得到相同的期望 SHA-256。两个 native 组同时通过四个 bank 的付费写回审计。<code>stock4</code> 的应用 ROI 为 7.82 ms，整个恢复到输出为 24.41 ms，20 ms 上限会在校验阶段超时。该验证使用合成程序和与 <code>specinvoke</code> 相同的启动接口，官方输入仍待测。</p>
 <ol>
@@ -241,7 +260,7 @@ python3 scripts/prepare_spec_fs.py --kernel "$KERNEL" --root-image "$SPEC_ROOT_E
   --result "$RESULT_FILE_IN_RUN_DIR" --benchmark 505.mcf_r --input test \
   --out workloads/mcf-test
 python3 scripts/run_fs.py --fixture workloads/mcf-test/fixture.json \
-  --designs stock4 native4 compactR2 --trace-core 0 --timeout 1800 \
+  --designs stock4 native4 compactR2 --trace-core 0 --lean-traces --metrics-only --timeout 1800 \
   --max-ticks 30000000000000 --out results/mcf-test</code></pre>
 <p>冷检查点统一放在 <code>workbegin</code> 之前，三个设计各自用 Timing 从该点运行。同一套运行方式可在完成首个官方 <code>test</code> 后用于另一个程序。短输入用于验证闭环。做代表性 <code>ref</code> 采样时，要单独定义真实前缀、预热长度、采样区间和权重，当前入口测量完整 <code>workbegin → workend</code>。模拟上限还要覆盖 ROI 后的写回与 Guest 验证阶段。</p>
 <p>保留 3 GiB Guest 配置做首轮。超过 3 GiB 时 x86 的 MMIO 空洞需要多段物理地址覆盖，native 地址检查需相应实现。主机上限 <code>--timeout</code>、启动模拟上限 <code>--boot-max-ticks</code>、恢复后模拟上限 <code>--max-ticks</code> 可独立调整。<code>compactR2</code> 默认静态 R，<code>implicit32</code> 关闭。出现 held-victim 进展问题时，可给对照中的两组 native 设计同时启用 <code>--set-admission --victim-head-escape</code>，作为一组明确记录的配置。</p>
