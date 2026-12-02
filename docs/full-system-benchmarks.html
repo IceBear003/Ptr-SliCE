@@ -246,6 +246,20 @@ python3 scripts/run_fs.py --fixture workloads/fs-coremark/fixture.json \
 </table>
 <p><code>compactS2</code> 相对 <code>compactR2</code> 的 ROI 缩短 1.19%，从恢复到最终输出的总时间缩短 0.75%。其 ROI 比 4 MiB <code>stock4</code> 长 8.24%。此图的 <code>compactR2</code> 执行了 124 次伙伴恢复。</p>
 
+<h2 id="x86-decoder">x86 寄存器交换兼容性</h2>
+<p>旧 gem5 v25.1.0.1 将带 <code>REX.B</code> 的 <code>0x90</code> 解码为 NOP。BusyBox 的环境变量处理使用 <code>49 90</code> 交换 RAX 和 R8，错误解码让程序把环境字符串读成指针，触发段错误。最小指令测试在真实 x86 上通过，同一程序在旧 gem5 的单核 TimingSimpleCPU 中以状态 1 退出。改成同一交换的 ModR/M 编码后，两个环境均通过。由此可在普通 x86 执行中复现，与共享 LLC 设计无关。<a href="https://github.com/torvalds/linux/blob/master/tools/objtool/arch/x86/decode.c">Linux objtool 的 0x90 解码</a></p>
+<p>构建脚本在上游 <code>c8222cc</code> 的精确源码上应用局部修复。<code>REX.B=1</code> 时调度已有的寄存器交换，<code>REX.B=0</code> 时沿用普通 NOP 与模拟的 PAUSE。修复参与源码指纹，构建需用本分支对应的新 manifest。新目录先载入 <code>PACT_RUBY_X86</code> 预设，再构建；已有配置按原流程刷新协议选择。此前表格中的结果保留各自历史二进制的适用范围。</p>
+<p>旧构建上，使用 Ubuntu 的 <code>/bin/dash</code> 运行合成校验脚本，<code>stock4</code>、<code>native4</code> 和 <code>compactR2</code> 都走完了输出校验。这个小例可用于排查脚本环境。正式对照统一使用修复后的构建。</p>
+<p>重编后可执行下面的最小测试。检查模拟进程按退出指令结束，而且没有报告非零的 Guest 退出码。</p>
+<pre><code>mkdir -p results/x86-xchg-check
+cc -nostdlib -static -no-pie tests/x86_xchg.S -o results/x86-xchg-check/xchg
+gem5/build/PACT_RUBY_X86/gem5.opt -d results/x86-xchg-check/sim \
+  gem5/configs/deprecated/example/se.py --cpu-type=X86TimingSimpleCPU \
+  --cmd "$(realpath results/x86-xchg-check/xchg)" --mem-size=64MiB \
+  &gt; results/x86-xchg-check/run.log 2&gt;&amp;1
+rg -F 'exiting with last active thread context' results/x86-xchg-check/run.log
+! rg -F 'Simulated exit code not 0!' results/x86-xchg-check/run.log</code></pre>
+
 <h2 id="spec-cpu2017">接入 SRV2 的 SPEC CPU2017</h2>
 <p>适配器已在合成运行目录中利用同一份冷检查点验证 <code>stock4</code>、<code>native4</code>、<code>compactR2</code>。三组先清除预置旧结果，再由独立程序生成和校验新输出，最后得到相同的期望 SHA-256。两个 native 组同时通过四个 bank 的付费写回审计。<code>stock4</code> 的应用 ROI 为 7.82 ms，整个恢复到输出为 24.41 ms，20 ms 上限会在校验阶段超时。该验证使用合成程序和与 <code>specinvoke</code> 相同的启动接口，官方输入仍待测。</p>
 <ol>

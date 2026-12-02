@@ -6,11 +6,13 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+X86_DECODER = Path("src/arch/x86/isa/decoder/one_byte_opcodes.isa")
+X86_PATCH = ROOT / "patches/gem5-x86-rex-xchg.patch"
 
 
 def native_fingerprint():
     digest = hashlib.sha256()
-    paths = [ROOT / "upstream.json"]
+    paths = [ROOT / "upstream.json", X86_PATCH]
     for directory in ("core", "overlay", "protocol-extra"):
         paths.extend(
             p
@@ -34,6 +36,22 @@ def binary_fingerprint(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_gem5_source(repo, *, apply_x86_patch=False):
+    command = ["git", "diff", "--name-only", "-z", "HEAD"]
+    changed = subprocess.check_output(command, cwd=repo)
+    if apply_x86_patch and not changed:
+        subprocess.run(["git", "apply", str(X86_PATCH)], cwd=repo, check=True)
+        changed = subprocess.check_output(command, cwd=repo)
+    expected = json.loads((ROOT / "upstream.json").read_text())["x86_decoder_sha256"]
+    if (
+        changed != X86_DECODER.as_posix().encode() + b"\0"
+        or binary_fingerprint(repo / X86_DECODER) != expected
+    ):
+        raise RuntimeError(
+            "gem5 source differs from the pinned checkout with the expected x86 patch"
+        )
+
+
 def verify_native_build(target):
     path = ROOT / "results" / f"build-manifest-{target}.json"
     if not path.is_file():
@@ -51,8 +69,7 @@ def verify_native_build(target):
         or commit != expected
     ):
         raise RuntimeError(f"{target} upstream /target identity differs")
-    if subprocess.run(["git", "diff", "--quiet"], cwd=ROOT / "gem5").returncode:
-        raise RuntimeError("Tracked upstream source differs from the pinned baseline")
+    verify_gem5_source(ROOT / "gem5")
     if manifest["native_source_fingerprint"] != native_fingerprint():
         raise RuntimeError(
             f"Native source differs from built {target}; rebuild before testing"

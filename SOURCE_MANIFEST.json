@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "native_source_fingerprint": "7ef9daa72f2c27bf606be2be699ecdf61f6c7f0f9fcf091e2d8563a27c93bcf3",
+  "native_source_fingerprint": "3e575896e0790403e24293aaf75ee779bce207f7f9dd2895af8fa1059243cf68",
   "scope": "Final source, fixed benchmark inputs, usage documents and the self-contained architecture report. Generated results are excluded.",
   "files": {
     ".clang-format": "889de0c77a6ce473d981be32315a12752c0d7e4f59e40a9fc2e4b7a5fb410e02",
@@ -9,7 +9,7 @@
     ".github/workflows/core.yml": "18a19765e4ca52cfd5b4ee660ff10c342090d5e5c44c2a697d0fd52af2b304a6",
     ".gitignore": "3943869e016c84289b42726267269e1fc044cd00c96bb9bd6361c46bb9d51d87",
     "AGENTS.md": "4ff899272838d9bd896da6ef0a8ea430c640bffa3a28b895bf8a4974a0c158d6",
-    "README.md": "efe44f4711ceedb82ccfd2522aca55a2525a47ba53a4469ed4a9279da3392105",
+    "README.md": "92682c2954172b4ae5316c3ac6e9213d9791c64dc34a39d6272d5e8648f79881",
     "THIRD_PARTY_GEM5_LICENSE": "bafc693ac009ddd37e3a96da715eaab7b97891cbf4f800a4a9d93394dfde989c",
     "benchmarks/fs-coremark.c": "18426a69f3f4c984c766012be35ae2814835b81c155362a5377b64097308cae0",
     "benchmarks/fs-disk-read.c": "a3f2129380db6e9d4bba33783eb93f7346efe3f9409aa23a6053437c2e0fbf18",
@@ -89,7 +89,7 @@
     "core/tbe_ram.hh": "8340bf4831d602a84ac590abf4e69702e66e5668bd91dffc59c5027641a7dfe8",
     "core/victim_drain.hh": "09f7820beb6698bf986ba8bd3e132ea1ec645969fc263c1e98745e462ba4c0c1",
     "docs/architecture/index.html": "68efda193caf190ea43989e3e1ae3235db50d3ace9b61f99aa723535efa2e066",
-    "docs/full-system-benchmarks.html": "40a6048e81129b5e27abcc9943ca45afa84e9341dd3c99a70659065517dee448",
+    "docs/full-system-benchmarks.html": "63d0d591144ac555a91214396faf7edf6ae90edf4c6a3263d405e37b06ce1e2d",
     "docs/运行指南.md": "619ec8f552078e608b6be7b4191942ccbc5cded15e91d8d2a784aca90639d670",
     "helpers/fs_spec_guest.c": "0b022ee0ddf26e9559d425507863129157f3322653709934a55e8fc58dc566e2",
     "helpers/pre_roi.c": "9dc2fe50ba1a5d4310ed514c6ef1f00ce4ef4f7e552828d29af614f8b8431eb3",
@@ -147,6 +147,7 @@
     "overlay/src/pact/tester.cc": "66f027a0caec43f0c5b707719aa39a74aff27feb04dc94fd97178539221c0eb0",
     "overlay/src/pact/tester.hh": "8dc694130a4e5a3c652ab9113ca259b39d22f68d7b9f3ce357cb13d537989741",
     "overlay/src/pact/write_info.hh": "69b9effa015d6fa51b79779233672528ba3dc59f1341e911a0358e72a8cf2f29",
+    "patches/gem5-x86-rex-xchg.patch": "7d0fd8cc7094a740e57a7fecbbb74a2d756f8ed83b52ae1c86cb5460c0618712",
     "protocol-extra/Kconfig": "2a133943f2ca4e51af856f0d97054dba76c29825e9877c5ebef848cd6a7811b4",
     "protocol-extra/MESI_Three_Level-L0cache.sm": "49ee8cead55e7bb66902bc7099d288ae7b8460d16896888e1d004873ec043ec1",
     "protocol-extra/MESI_Three_Level-msg.sm": "22e54b46021bc8b9373e74740b9f559cfc9065d13cf37667d98a9b341217f86a",
@@ -183,8 +184,8 @@
     "rtl/reference/tb_manager.sv": "37792ea93147e2075e8c9c6c557348d5bfa7c080a8b3a480e7947c5c7f25fa92",
     "rtl/reference/tb_predictor.sv": "9a7b2f2aa5b6db78235a749cf60b0f99aedce3cc760234e20a7432bc570b0bba",
     "rtl/reference/tb_sampler.sv": "22c96b4a7f802639604f61b94e402794f00f7db280d03d994356832f09a05fe0",
-    "scripts/build.py": "52cb8dbefee80a12a58cecf9ff6e1c107eddb386e9ef128dae5af13700eeec7e",
-    "scripts/fingerprints.py": "cc85a9e85a53dde43653b8d1e47093e6d065b2925a204bb6504d2d2678f46102",
+    "scripts/build.py": "53467519b2be48343d589569137cd3d5ea66cb0b2c8f2974e01b4ab9c860ae48",
+    "scripts/fingerprints.py": "fac38104d37d91266b0395b646e9d0ccd4839fdfc5ef10d625092069cffdeea2",
     "scripts/fs_port_timing.py": "5ccefc983ef973b6497f69938ea8f5cbe6a2f58a04be9560607993d61ca1f0a6",
     "scripts/install_overlay.py": "3f9a95434940f3bb59d717acc0a3fe61b743517aa00af703df305f13a2eb71bd",
     "scripts/prepare_fs_smoke.py": "bd13e9bed2ed4813d35d9f63225474f0435ad711bffd5502f055fa536691423c",
@@ -207,6 +208,7 @@
     "tests/test_fs_port_timing.py": "af2cf785f2c2a33a5e9cb934f4a45235927eaf721f4fbd26791955b1f2155651",
     "tests/victim_drain_test.cc": "e354fe3e0f972e57a6f4f10c0e1d2c4ff7aba8e6e25a87af5b227ca857f0dd22",
     "tests/write_semantics_test.cc": "a37af72b50ee4313accad8585bf2e14c8170ee6b4458eb6b4c89e21e3c256f3d",
-    "upstream.json": "81508b7bb979608a36e2b3a049ec994c4a031d832bca0c743ecd4bcc09555d54"
+    "tests/x86_xchg.S": "94034444955f91b2bfa22d13bbd0cdb0c1c2a48c206c14876de2cdf719255108",
+    "upstream.json": "5d9f0c453eae27f364833d0a44e5436f2a879c910dbc73124641418871e7e532"
   }
 }

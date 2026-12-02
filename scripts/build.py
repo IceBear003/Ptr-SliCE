@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 from datetime import datetime, timezone
-from fingerprints import native_fingerprint, binary_fingerprint
+from fingerprints import native_fingerprint, binary_fingerprint, verify_gem5_source
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -43,10 +43,7 @@ commit = subprocess.check_output(
 ).strip()
 if commit != upstream["commit"]:
     raise RuntimeError("Gem5 commit differs from upstream.json")
-if subprocess.run(["git", "diff", "--quiet"], cwd=ROOT / "gem5").returncode:
-    raise RuntimeError(
-        "Tracked upstream changes exist; preserve them and use a clean pinned tree"
-    )
+verify_gem5_source(ROOT / "gem5", apply_x86_patch=True)
 subprocess.run(["python3", str(ROOT / "scripts/install_overlay.py")], check=True)
 environment = os.environ.copy()
 if args.cxx:
@@ -57,24 +54,24 @@ before = native_fingerprint()
 extra = []
 if args.target == "PACT_RUBY_X86":
     extra = [f'EXTRAS={ROOT / "protocol-extra"}']
-    # A changed defconfig is not automatically applied to an existing build.
-    # Explicitly add our protocol while retaining the legacy MESI reference.
-    subprocess.run(
-        [
-            "scons",
+    build_dir = f"build/{args.target}"
+    if (ROOT / "gem5" / build_dir / "gem5.build/config").is_file():
+        # Refresh the protocol selection of an existing build.
+        configure = [
             "setconfig",
-            f"build/{args.target}",
-            *extra,
+            build_dir,
             "RUBY_PROTOCOL_PACT_MLC=y",
             "RUBY_PROTOCOL_MESI_Two_Level=y",
             "RUBY_PROTOCOL_PACT_MLC_NATIVE=y",
             "RUBY_PROTOCOL_MESI_Three_Level=y",
             "USE_MULTIPLE_PROTOCOLS=y",
             "PROTOCOL=MESI_Two_Level",
-        ],
-        cwd=ROOT / "gem5",
-        env=environment,
-        check=True,
+        ]
+    else:
+        # Seed ISA and Ruby before selecting any of the Ruby protocols.
+        configure = ["defconfig", build_dir, f"build_opts/{args.target}"]
+    subprocess.run(
+        ["scons", *configure, *extra], cwd=ROOT / "gem5", env=environment, check=True
     )
 subprocess.run(
     [
@@ -89,6 +86,7 @@ subprocess.run(
     env=environment,
     check=True,
 )
+verify_gem5_source(ROOT / "gem5")
 if native_fingerprint() != before:
     raise RuntimeError("Native sources changed during build; rebuild the target")
 manifest = {

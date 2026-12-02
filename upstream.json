@@ -7,9 +7,14 @@
   "isa_enabled": false,
   "ruby_enabled": false,
   "additional_build_presets": {
-    "PACT_X86": {"isa_enabled": true, "isa": "x86", "ruby_enabled": false}
+    "PACT_X86": {
+      "isa_enabled": true,
+      "isa": "x86",
+      "ruby_enabled": false
+    }
   },
   "module_sources": "gem5/src/pact",
   "shared_core": "core",
-  "legacy_source_dependencies": []
+  "legacy_source_dependencies": [],
+  "x86_decoder_sha256": "e810dcfcbf51249f5016235ff879349f0018e03856a3e44ab11c4a2adef6032f"
 }

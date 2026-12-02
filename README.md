@@ -4,7 +4,7 @@
 
 先打开 [整体架构与已有效果（HTML）](docs/architecture/index.html)。报告包含缓存背景、H/S 组织、E/R/RAW 回退交互示意、当前效果及源码位置。GitHub 文件页显示 HTML 源码，下载后可直接在浏览器离线打开。
 
-当前 native 源码指纹为 `7ef9daa72f2c27bf606be2be699ecdf61f6c7f0f9fcf091e2d8563a27c93bcf3`。held-victim 队列头进展修复和 Linux 开关入口已合入，**无需另行应用补丁**。开关仍由具体配置选择；完整应用进展、RTL/PPA 和外部 SOTA 胜出尚未得到统一验证。
+当前 native 源码指纹为 `3e575896e0790403e24293aaf75ee779bce207f7f9dd2895af8fa1059243cf68`。构建脚本自动应用固定版本 gem5 的 x86 解码修复。使用此分支编译的新二进制做正式对照。开关仍由具体配置选择；完整应用进展、RTL/PPA 和外部 SOTA 胜出尚未得到统一验证。
 
 ## 构建与运行
 
