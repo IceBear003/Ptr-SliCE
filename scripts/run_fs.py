@@ -369,6 +369,8 @@ def audit_case(dest, fixture, source, design, decoder=None):
         "Incomplete paid flush",
     )
     console = (dest / "system.pc.com_1.device").read_text(errors="replace")
+    console = console.replace("serial8250: too much work for irq4\n", "")
+    result_files = {}
     if fixture["benchmark"] == "ptrslice-fs-smoke":
         blocks = re.findall(
             r"^PTRSLICE_GUEST_VALUES_BEGIN\n((?:\d+\n){4})PTRSLICE_GUEST_VALUES_END$",
@@ -397,6 +399,21 @@ def audit_case(dest, fixture, source, design, decoder=None):
         ]
     else:
         digests = re.findall(r"^PTRSLICE_GUEST_PASS ([a-f0-9]{64})\s*$", console, re.M)
+        names = fixture.get("guest_results")
+        if names is not None:
+            require(
+                isinstance(names, list)
+                and names
+                and all(isinstance(name, str) and name for name in names)
+                and len(set(names)) == len(names) == len(digests),
+                "Expected one output digest per declared result file",
+            )
+            result_files = dict(zip(names, digests, strict=True))
+            if len(digests) > 1:
+                manifest = json.dumps(
+                    result_files, sort_keys=True, separators=(",", ":")
+                )
+                digests = [hashlib.sha256(manifest.encode()).hexdigest()]
     require(
         len(digests) == 1 and "PTRSLICE_GUEST_FAIL " not in console,
         "Missing unique guest validation pass",
@@ -412,6 +429,7 @@ def audit_case(dest, fixture, source, design, decoder=None):
         "design": design,
         "status": "passed",
         "result_sha256": digests[0],
+        **({"result_file_sha256": result_files} if result_files else {}),
         "ROI_ticks": result["ROI_ticks"],
         "prelude_ticks": result["prelude_ticks"],
         "drain_ticks": result["drain_ticks"],
@@ -571,6 +589,7 @@ def main(args):
                 "spec_executable_sha256",
                 "guest_coordinator_sha256",
                 "guest_validator_sha256",
+                "guest_results",
                 "expected_result_sha256",
             )
             if key in fixture

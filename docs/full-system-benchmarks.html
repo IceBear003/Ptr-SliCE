@@ -246,7 +246,7 @@ python3 scripts/run_fs.py --fixture workloads/fs-coremark/fixture.json \
 </table>
 <p><code>compactS2</code> 相对 <code>compactR2</code> 的 ROI 缩短 1.19%，从恢复到最终输出的总时间缩短 0.75%。其 ROI 比 4 MiB <code>stock4</code> 长 8.24%。此图的 <code>compactR2</code> 执行了 124 次伙伴恢复。</p>
 
-<h2>接入 SRV2 的 SPEC CPU2017</h2>
+<h2 id="spec-cpu2017">接入 SRV2 的 SPEC CPU2017</h2>
 <p>适配器已在合成运行目录中利用同一份冷检查点验证 <code>stock4</code>、<code>native4</code>、<code>compactR2</code>。三组先清除预置旧结果，再由独立程序生成和校验新输出，最后得到相同的期望 SHA-256。两个 native 组同时通过四个 bank 的付费写回审计。<code>stock4</code> 的应用 ROI 为 7.82 ms，整个恢复到输出为 24.41 ms，20 ms 上限会在校验阶段超时。该验证使用合成程序和与 <code>specinvoke</code> 相同的启动接口，官方输入仍待测。</p>
 <ol>
   <li>先固定版本和同一份 base 配置。使用一份 build manifest 对应的 <code>gem5.opt</code>。本地测试复用了 GitHub 基线 <code>d5f27bfb14c46ab0c312c19188a9809c606806f0</code> 的已审计 <code>PACT_RUBY_X86</code> 构建。binary SHA-256 为 <code>9839f546c57ea0254245b525c3a5ef0f4af7ef9ac7f2c5ce6f1eddce5621dfd6</code>，编译配置 SHA-256 为 <code>6b1de76a4ee6526b82e034e43376509f38b0c7186fad5b03f0fe5ea08139ab54</code>。SRV2 的 <code>f0e94993…</code> 需补齐自己的对应 manifest，或者按仓库配置重建。</li>
@@ -262,6 +262,11 @@ python3 scripts/prepare_spec_fs.py --kernel "$KERNEL" --root-image "$SPEC_ROOT_E
 python3 scripts/run_fs.py --fixture workloads/mcf-test/fixture.json \
   --designs stock4 native4 compactR2 --trace-core 0 --lean-traces --metrics-only --timeout 1800 \
   --max-ticks 30000000000000 --out results/mcf-test</code></pre>
+<p>如果该工作负载生成多个参与官方比较的结果，给每个需要重新生成的非空输出重复一次 <code>--result</code>，路径相对于运行目录。比如 <code>--result first.out --result second.out</code>。每个文件都在检查点前清除，执行完官方校验后逐个检查并记录 SHA-256。<code>result_file_sha256</code> 记录各文件值。单文件的 <code>result_sha256</code> 直接使用该文件摘要，多文件使用按名称排序的紧凑 JSON 映射的 UTF-8 SHA-256。<code>--expected-result-sha256</code> 可填独立参考计算出的对应摘要。</p>
+<p>继续用 Guest 的 <code>compare.cmd</code>、<code>specdiff</code> 和其中的容差做内容校验。<code>runcpu --action validate</code> 会重新运行 benchmark，因此用它取得原生参考或验证环境。从 Timing 完成的目录做输出验收时，执行该目录的比较命令。<a href="https://www.spec.org/cpu2017/Docs/runcpu.html">runcpu 操作说明</a> · <a href="https://www.spec.org/cpu2017/Docs/utility.html#specinvoke">SPEC 比较命令说明</a></p>
+
+<p>在合成双输出小例中，<code>stock4</code> 与 <code>compactR2</code> 从同一份冷检查点运行，两份结果的 SHA-256 均与独立参考一致。<code>compactR2</code> 完成四个 bank 的付费 flush。双输出组使用静态校验器。另一份合成镜像里的 BusyBox 脚本校验器在 Timing 阶段发生段错误，串口现在保留了失败发生的阶段。</p>
+
 <p>冷检查点统一放在 <code>workbegin</code> 之前，三个设计各自用 Timing 从该点运行。同一套运行方式可在完成首个官方 <code>test</code> 后用于另一个程序。短输入用于验证闭环。做代表性 <code>ref</code> 采样时，要单独定义真实前缀、预热长度、采样区间和权重，当前入口测量完整 <code>workbegin → workend</code>。模拟上限还要覆盖 ROI 后的写回与 Guest 验证阶段。</p>
 <p>保留 3 GiB Guest 配置做首轮。超过 3 GiB 时 x86 的 MMIO 空洞需要多段物理地址覆盖，native 地址检查需相应实现。主机上限 <code>--timeout</code>、启动模拟上限 <code>--boot-max-ticks</code>、恢复后模拟上限 <code>--max-ticks</code> 可独立调整。<code>compactR2</code> 默认静态 R，<code>implicit32</code> 关闭。出现 held-victim 进展问题时，可给对照中的两组 native 设计同时启用 <code>--set-admission --victim-head-escape</code>，作为一组明确记录的配置。</p>
 <p>成功运行后，回传 <code>results/mcf-test/summary.json</code> 即可做首轮对照。文件记录运行开关、工作负载与构建校验和、冷检查点、每组的输出校验和以及 ROI、flush、DRAM 和 CPU 数据端口的指标。CPU 0 的读写占比在 <code>data_port_union.groups</code> 下，<code>all</code> 为该核全部活动、<code>user</code> 为低地址用户态。总端口忙时取 <code>any</code>，避免把可能重叠的读写时间直接相加。</p>

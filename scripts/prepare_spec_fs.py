@@ -26,7 +26,8 @@ def prepare(args):
     kernel = args.kernel.resolve(strict=True)
     base = args.root_image.resolve(strict=True)
     validator = args.validator.resolve(strict=True)
-    result = guest_path(args.run_dir + "/" + args.result)
+    results = [guest_path(args.run_dir + "/" + name) for name in args.result]
+    result_args = " ".join(results)
     out.mkdir(parents=True)
     disk = out / "root.ext4"
     subprocess.run(
@@ -61,7 +62,7 @@ cd {args.spec_root}
 source ./shrc
 cd {args.run_dir}
 export LC_ALL=C OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=1
-/opt/ptrslice/spec-guest {args.spec_root}/bin/specinvoke /opt/ptrslice/validate.sh {result}
+/opt/ptrslice/spec-guest {args.spec_root}/bin/specinvoke /opt/ptrslice/validate.sh {result_args}
 """)
     boot.chmod(0o755)
     debug("mkdir /opt", True)
@@ -93,7 +94,8 @@ export LC_ALL=C OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=1
                 "guest_script": str(boot),
                 "guest_script_sha256": sha(boot),
                 "guest_run_dir": args.run_dir,
-                "guest_result": result,
+                "guest_result": results[0],
+                "guest_results": args.result,
                 "guest_boot_hook": args.boot_hook,
                 "speccmds_sha256": sha(commands),
                 "compare_cmd_sha256": sha(compares),
@@ -131,8 +133,9 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--result",
+        action="append",
         required=True,
-        help="Fresh non-empty output file relative to --run-dir",
+        help="Fresh non-empty output relative to --run-dir (repeat for multiple files)",
     )
     parser.add_argument("--benchmark", choices=["505.mcf_r", "557.xz_r"], required=True)
     parser.add_argument("--input", choices=["test", "train", "ref"], default="test")
@@ -148,8 +151,14 @@ if __name__ == "__main__":
     )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    if args.result.startswith("/") or args.result in ("", "."):
-        parser.error("--result must be a file relative to --run-dir")
+    try:
+        if any(name.startswith("/") for name in args.result):
+            raise ValueError("Expected relative file paths")
+        args.result = [guest_path("/" + name)[1:] for name in args.result]
+        if "" in args.result or len(set(args.result)) != len(args.result):
+            raise ValueError("Expected distinct non-empty file paths")
+    except (ValueError, argparse.ArgumentTypeError) as error:
+        parser.error(f"--result: {error}")
     if args.expected_result_sha256 and not re.fullmatch(
         "[0-9a-f]{64}", args.expected_result_sha256
     ):

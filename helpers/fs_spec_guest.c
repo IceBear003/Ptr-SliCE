@@ -70,14 +70,16 @@ static int hash_file(const char *file, char digest[65])
 static int fail(const char *stage)
 {
     fprintf(stderr, "PTRSLICE_GUEST_FAIL %s\n", stage);
+    fflush(stderr);
+    tcdrain(STDERR_FILENO);
     m5_fail(0, 1);
     return 1;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        fprintf(stderr, "usage: %s specinvoke validator result-file\n", argv[0]);
+    if (argc < 4) {
+        fprintf(stderr, "usage: %s specinvoke validator result-file [...]\n", argv[0]);
         return 2;
     }
     cpu_set_t cores;
@@ -87,9 +89,11 @@ int main(int argc, char **argv)
         perror("sched_setaffinity");
         return 1;
     }
-    if (unlink(argv[3]) != 0 && errno != ENOENT) {
-        perror(argv[3]);
-        return 1;
+    for (int i = 3; i < argc; ++i) {
+        if (unlink(argv[i]) != 0 && errno != ENOENT) {
+            perror(argv[i]);
+            return 1;
+        }
     }
 
     m5op_addr = 0xffff0000;
@@ -102,12 +106,16 @@ int main(int argc, char **argv)
 
     if (!run(argv[2], NULL))
         return fail("validator");
-    struct stat result;
-    char digest[65];
-    if (stat(argv[3], &result) != 0 || !S_ISREG(result.st_mode) ||
-        result.st_size <= 0 || !hash_file(argv[3], digest))
-        return fail("output");
-    printf("PTRSLICE_GUEST_PASS %s\n", digest);
+    for (int i = 3; i < argc; ++i) {
+        struct stat result;
+        char digest[65];
+        if (stat(argv[i], &result) != 0 || !S_ISREG(result.st_mode) ||
+            result.st_size <= 0 || !hash_file(argv[i], digest)) {
+            fprintf(stderr, "Missing or unreadable result %s\n", argv[i]);
+            return fail("output");
+        }
+        printf("PTRSLICE_GUEST_PASS %s\n", digest);
+    }
     if (fflush(stdout) != 0 || tcdrain(STDOUT_FILENO) != 0)
         return fail("console-drain");
     m5_exit(0);
