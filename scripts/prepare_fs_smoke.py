@@ -202,6 +202,22 @@ def prepare(args):
         }
     elif args.coremark:
         fixture_kind = build_coremark(out, args.coremark, app / "smoke")
+    elif args.disk_read:
+        sample = app / "dma-input.bin"
+        sample.write_bytes(bytes((i ^ (i >> 8)) & 255 for i in range(64 * 1024)))
+        expected = sha(sample)
+        build_guest_binary(
+            app / "smoke",
+            ROOT / "benchmarks/fs-disk-read.c",
+            "-D_GNU_SOURCE",
+            f'-DEXPECTED_SHA256="{expected}"',
+        )
+        fixture_kind = {
+            "benchmark": "ptrslice-fs-disk-read",
+            "input": "64KiB-aligned-direct-read",
+            "threads": 1,
+            "expected_result_sha256": expected,
+        }
     else:
         build_guest_binary(app / "smoke", ROOT / "benchmarks/fs-smoke.c", "-pthread")
         expected = "".join(
@@ -278,6 +294,11 @@ if __name__ == "__main__":
         "--coremark",
         type=Path,
         help=f"Use the short CoreMark validation workload at commit {COREMARK_COMMIT}",
+    )
+    workload.add_argument(
+        "--disk-read",
+        action="store_true",
+        help="Exercise Ruby DMA with an aligned 64 KiB guest disk read",
     )
     parser.add_argument("--out", type=Path, required=True)
     prepare(parser.parse_args())

@@ -32,6 +32,8 @@
 </ol>
 <p><code>workend</code> 后的 flush 保留 gem5 的 <code>microPC()==0</code> 断言。旧 SRV2 日志需要对应的 binary 和 Guest 才能复现。现在的标记、drain 和日志能定位故障阶段，也能发现 Guest 在 drain 期间提前发出的退出事件。</p>
 
+<p>全系统配置为 IDE DMA 与 MMIO DMA 的 <code>mandatoryQueue</code> 分配与对应 sequencer 在途窗口相同的槽数。默认每条 DMA 入口为 64 槽。此前这两条入口与一般 Ruby 队列一起被设为 4 槽，磁盘繁忙时可能在 <code>MessageBuffer::enqueue</code> 触发容量断言。更新配置后需重新生成共同冷检查点，运行器会核对配置哈希。</p>
+
 <h2>实验结果</h2>
 <p>本地 1 MiB 四线程读写小样例使用同一个冷检查点，四组都通过了独立输出校验。native 三组均完成四个 bank 的付费 flush。时间单位为模拟毫秒。</p>
 <table>
@@ -70,6 +72,19 @@
 <p>三组 native 的 ROI 一样，比 <code>stock4</code> 长约 0.022%。<code>compactR2</code> 做了 7 次保留式恢复，<code>compactE2</code> 做了 2 次严格退出。两组的 ROI 和付费 flush 时间相同。<code>compactE2</code> 在 ROI 内多发出 2 次 DRAM 读与 2 次 DRAM 写。</p>
 <p>CPU 0 至少一笔数据请求等待响应的时间约占 ROI 的 11.98%，用户态请求约占 ROI 的 11.74%。任一 native LLC bank 正在执行物理读写的时间约占 0.11%。CPU 端口统计覆盖经过 L1、L2、LLC 和 DRAM 的数据请求。阵列忙时仅覆盖实际阵列命令，两项统计回答不同问题。CoreMark 这一小例对 LLC 容量和退出机制施加的压力很低。</p>
 <p>结果来自一次配对短测。固定 2K validation 输入、32 次迭代，五项 CRC 依次为 <code>18f2/e3c1/0747/8d84/984c</code>。gem5 二进制 SHA-256 为 <code>9839f546c57ea0254245b525c3a5ef0f4af7ef9ac7f2c5ce6f1eddce5621dfd6</code>。复跑命令在下方。</p>
+
+<h2 id="disk-read">Guest 磁盘直读</h2>
+<p>四个设计从同一冷检查点读取同一个 64 KiB 文件。IDE 统计记录的实际 DMA 到内存字节数均为 65,536。每组逐字节校验，三个 native 设计也完成并审计四个 bank 的付费 flush。</p>
+<table>
+  <thead><tr><th>配置</th><th>ROI（ms）</th><th>付费 flush（ms）</th><th>IDE DMA 字节数</th><th>输出校验</th></tr></thead>
+  <tbody>
+    <tr><td>stock4</td><td>0.450</td><td>—</td><td>65,536</td><td>PASS</td></tr>
+    <tr><td>native4</td><td>0.507</td><td>0.095</td><td>65,536</td><td>PASS</td></tr>
+    <tr><td>compactR2</td><td>0.507</td><td>0.073</td><td>65,536</td><td>PASS</td></tr>
+    <tr><td>compactE2</td><td>0.507</td><td>0.073</td><td>65,536</td><td>PASS</td></tr>
+  </tbody>
+</table>
+<p>旧配置也能完成这项短直读。JVM 从磁盘加载类的旧日志记录过 DMA 队列容量断言。两种现象分别验证直读和高并发 I/O 的行为。</p>
 
 <h2>读写时间怎么读</h2>
 <ul>
@@ -115,6 +130,20 @@
   --out results/fs-gap-fast-read</code></pre>
 <p>改写使用 <code>--array-write-cycles 1</code>。两项同时指定可测联合效果。用 <code>summary.json</code> 里的 ROI 和恢复到输出时间与对应基线比较。</p>
 
+<h3>SPECjvm2008 HelloWorld 短例</h3>
+<p>用官方 1.01 套件的 HelloWorld 入口。JVM 在 KVM 中启动并预热一次，Timing ROI 只执行原始 HelloWorld 方法一次。<code>stock4</code> 为 0.234182 ms，<code>compactR2</code> 为 0.262684 ms。两组输出校验通过，native 组完成四个 bank 的付费 flush。<a href="https://www.spec.org/jvm2008/">SPECjvm2008 官方套件</a></p>
+<p><code>compactR2</code> 中，CPU 0 的读、写端口请求分别覆盖 ROI 的 26.34% 和 24.07%，并集为 50.41%。native LLC 阵列读忙占 ROI 的 0.046%，写忙占 8.247%。只将 H 和 S 的读延迟设为 1 周期，ROI 缩短 0.14%。以下各档只改写延迟。</p>
+<table>
+  <thead><tr><th>设置</th><th>H / S 写周期</th><th>ROI（ms）</th><th>相对默认</th></tr></thead>
+  <tbody>
+    <tr><td>默认写延迟</td><td>30 / 12</td><td>0.262684</td><td>+0.00%</td></tr>
+    <tr><td>H 降到 12 周期</td><td>12 / 12</td><td>0.252706</td><td>-3.80%</td></tr>
+    <tr><td>H 与 S 降到 6 周期</td><td>6 / 6</td><td>0.249532</td><td>-5.01%</td></tr>
+    <tr><td>H 与 S 降到 1 周期</td><td>1 / 1</td><td>0.243618</td><td>-7.26%</td></tr>
+  </tbody>
+</table>
+<p>同一检查点下，<code>compactE2</code> 和 <code>compactR2 --restore-dirty-only</code> 的 ROI、付费 flush 与默认 R 相同。本例三个配置均没有触发保留式恢复或严格退出。该结果只覆盖预热后的单次调用，CPU2017 完整输入仍待运行。阵列周期覆盖用于灵敏度实验，需要单独验证物理写延迟。</p>
+
 <h2>只恢复标脏伙伴</h2>
 <p><code>compactR2 --restore-dirty-only</code> 使用 LLC 当前记录的 S 伙伴脏位选择 R。伙伴在 LLC 标为干净时走 E，仍按一致性流程处理私有缓存中的最新数据。这只改变 R/E 的选择条件，复用现有脏位、恢复和退出路径。</p>
 <p>下表在每个输入自己的同一冷检查点上对比普通 R 与仅恢复标脏伙伴。H/S 写入按四个 bank 的实际物理命令核对。</p>
@@ -135,7 +164,7 @@
   --out results/fs-gap-dirty-only</code></pre>
 <p>另一路干净回包省写方案在本版本启动时触发三层协议的适配保护。该方案需要先适配 L0/L1 的返回来源、脏状态与最终持有者，并用脏数据召回和最终写回验证。</p>
 
-<h2>复跑小样例、GAPBS 与 CoreMark</h2>
+<h2>复跑小样例、磁盘读取、GAPBS 与 CoreMark</h2>
 <p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>
 <pre><code>python3 scripts/build.py --target PACT_RUBY_X86 -j 4 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13
 python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
@@ -153,6 +182,13 @@ python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json \
   --max-ticks 20000000000 --out results/fs-gap</code></pre>
 <p>GAPBS 使用单线程、1024 节点的 Kronecker 图、固定源点 0 和一轮 BFS。主机用官方 converter 预生成图。Guest 的 ROI 包含读图、遍历与官方 verifier。使用外部开源代码的固定提交和独立包装程序。<a href="https://github.com/sbeamer/gapbs/tree/941462c7c42e786e4e006a9211b0576ef78d23f7">GAPBS 源码及许可证</a></p>
 <p>逐请求测量需要启用 protobuf 的 gem5 构建、<code>protoc</code> 和 Python <code>protobuf</code>。可在同一 Python 环境执行 <code>python3 -m pip install protobuf</code>，给运行命令加 <code>--trace-core 0</code>，查看结果中的 <code>data_port_union</code>。原始压缩 trace 随请求量增长，优先在上述小例和官方短输入上启用。</p>
+
+<p>若授权应用要在 Timing 中从 Guest 磁盘读取输入，可先跑 64 KiB 的 <code>O_DIRECT</code> 磁盘小例。它在 ROI 后逐字节校验，native 组也要通过四个 bank 的付费 flush。</p>
+<pre><code>python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" \
+  --disk-read --out workloads/fs-disk-read
+python3 scripts/run_fs.py --fixture workloads/fs-disk-read/fixture.json \
+  --designs stock4 native4 compactR2 compactE2 --timeout 130 \
+  --max-ticks 30000000000 --out results/fs-disk-read</code></pre>
 
 <p>CoreMark 使用上游 2K validation 输入、单线程和固定 32 次迭代。新增包装只负责固定 CPU 0，以及在原始计时函数处发 ROI 标记。主机原生运行参考程序，生成五项预期 CRC，模拟完成后逐项核对。短跑按模拟 ROI 做比较，CoreMark 官方评分要求至少 10 秒。<a href="https://github.com/eembc/coremark/tree/1f483d5b8316753a742cbf5590caf5bd0a4e4777">固定的 CoreMark 上游源码与规则</a></p>
 <pre><code>git clone https://github.com/eembc/coremark.git workloads/coremark

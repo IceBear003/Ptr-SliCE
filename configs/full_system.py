@@ -205,6 +205,11 @@ for obj in s.ruby.descendants():
         )
     if isinstance(obj, MessageBuffer):
         obj.buffer_size = 32 if any(obj is c.nativeCommands for _, c in bindings) else 4
+for obj in s.ruby.descendants():
+    if isinstance(obj, (MESI_Three_Level_DMA_Controller, PACT_MLC_NATIVE_DMA_Controller)):
+        # Each admitted DMA request can have one fragment in mandatoryQueue.
+        # The DMA sequencer gates admission by its outstanding window.
+        obj.mandatoryQueue.buffer_size = obj.dma_sequencer.max_outstanding_requests
 array_cycles = {
     "read_soft": 6 if a.array_read_cycles is None else a.array_read_cycles,
     "read_hard": 12 if a.array_read_cycles is None else a.array_read_cycles,
