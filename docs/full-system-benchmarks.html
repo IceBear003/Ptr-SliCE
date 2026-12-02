@@ -97,6 +97,23 @@
 <pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --source results/fs-gap/source --designs compactE2 +  --array-read-cycles 1 --timeout 180 --max-ticks 20000000000 +  --out results/fs-gap-fast-read</code></pre>
 <p>改写使用 <code>--array-write-cycles 1</code>。两项同时指定可测联合效果。用 <code>summary.json</code> 里的 ROI 和恢复到输出时间与对应基线比较。</p>
 
+<h2>只恢复标脏伙伴</h2>
+<p><code>compactR2 --restore-dirty-only</code> 使用 LLC 当前记录的 S 伙伴脏位选择 R。伙伴在 LLC 标为干净时走 E，仍按一致性流程处理私有缓存中的最新数据。这只改变 R/E 的选择条件，复用现有脏位、恢复和退出路径。</p>
+<p>下表在每个输入自己的同一冷检查点上对比普通 R 与仅恢复标脏伙伴。H/S 写入按四个 bank 的实际物理命令核对。</p>
+<table>
+  <thead><tr><th>输入</th><th>R 恢复次数</th><th>H/S 阵列写入</th><th>DRAM 读取</th><th>DRAM 写入</th><th>ROI（ms）</th></tr></thead>
+  <tbody>
+    <tr><td>GAPBS BFS</td><td>44 → 5</td><td>22,339 → 22,331</td><td>9,380 → 9,410</td><td>3,421 → 3,451</td><td>3.1530 → 3.1538</td></tr>
+    <tr><td>1 MiB 四线程，两组均启用同一组进展开关</td><td>3,028 → 648</td><td>48,772 → 47,911</td><td>22,546 → 24,168</td><td>138 → 2,235</td><td>3.307 → 3.357</td></tr>
+  </tbody>
+</table>
+<p>GAPBS 的阵列写入和 ROI 变化都低于 0.1%。四线程小例的阵列写入减少 1.77%，同时多发出 2,097 次写回，ROI 增加 1.51%。该小例减少的阵列写入伴随着更多退出与 DRAM 流量。</p>
+<p>四线程小例单开此策略时，银行 1 出现重复的 <code>head-conflict</code>，随后触发 Ruby sequencer 的进展断言。用原冷检查点给两组同时加 <code>--set-admission --victim-head-escape</code> 重跑，两组均通过四个 bank 的付费写回和输出校验。表中四线程数据来自这对匹配的运行。</p>
+<p>两核定向用例里，普通 R 完成了 3 次恢复，CPU 请求用时 1.422 µs。仅恢复标脏伙伴与 E 都走了 0 次恢复，CPU 请求用时均为 1.521 µs。三组的 H/S 写数相同，均校验通过最终 12 行 RAM。这个用例说明 LLC 上的干净标记能筛掉部分有延迟收益的恢复。</p>
+<p>同一提交可从默认运行的冷检查点复测此策略。</p>
+<pre><code>python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --source results/fs-gap/source --designs compactR2 +  --restore-dirty-only --timeout 180 --max-ticks 20000000000 +  --out results/fs-gap-dirty-only</code></pre>
+<p>另一路干净回包省写方案在本版本启动时触发三层协议的适配保护。该方案需要先适配 L0/L1 的返回来源、脏状态与最终持有者，并用脏数据召回和最终写回验证。</p>
+
 <h2>复跑小样例与 GAPBS</h2>
 <p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>
 <pre><code>python3 scripts/build.py --target PACT_RUBY_X86 -j 4 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13

@@ -42,6 +42,7 @@ p.add_argument("--trace-flush", action="store_true")
 p.add_argument("--trace-core", type=int, choices=range(4))
 p.add_argument("--array-read-cycles", type=int)
 p.add_argument("--array-write-cycles", type=int)
+p.add_argument("--restore-dirty-only", action="store_true")
 p.add_argument("--warm-source-negative", action="store_true")
 p.add_argument("--grouped-oracle", action="store_true")
 p.add_argument("--trace-output", action="store_true")
@@ -73,6 +74,8 @@ p.set_defaults(
 a = p.parse_args()
 if a.max_ticks <= 0 or a.max_ticks >= 2**63:
     p.error("--max-ticks must be positive and fit in signed 64 bits")
+if a.restore_dirty_only and (a.mode != "restore" or a.design != "compactR2"):
+    p.error("--restore-dirty-only requires a compactR2 Timing receiver")
 array_overrides = (a.array_read_cycles, a.array_write_cycles)
 if any(cycles is not None for cycles in array_overrides):
     if a.mode != "restore" or a.design == "stock4":
@@ -213,6 +216,7 @@ for gate, ctrl in bindings:
     if a.victim_head_escape:
         gate.admission_victim_head_escape = True
     gate.cache.implicit32 = a.implicit32
+    gate.cache.restore_dirty_only = a.restore_dirty_only
     for name, cycles in array_cycles.items():
         setattr(gate.cache, name, cycles)
 s.switch_cpus = [PactStoppedTimingCPU(cpu_id=i, switched_out=True) for i in range(4)]
@@ -458,6 +462,7 @@ else:
         "native_extra_tags": extra,
         "logical_tag_capacity_B": 4 * sets * (16 + extra) * 64,
         "restore_sibling": a.design == "compactR2",
+        "restore_dirty_only": a.restore_dirty_only,
         "timing_max_ticks": a.max_ticks,
         "trace_core": a.trace_core,
         "native_array_cycles": array_cycles if bindings else None,

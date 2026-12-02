@@ -83,6 +83,8 @@ def stage(args, dest, common, contract, mode, design, checkpoint):
                 command.extend([flag, str(cycles)])
     if mode == "restore" and args.trace_core is not None:
         command.extend(["--trace-core", str(args.trace_core)])
+    if mode == "restore" and design == "compactR2" and args.restore_dirty_only:
+        command.append("--restore-dirty-only")
     launch = {
         "mode": mode,
         "design": design,
@@ -281,6 +283,11 @@ def native_array_metrics(dest, result):
         bank_ticks[bank] = {"read": 0, "write": 0}
         names = ("read_soft", "read_hard", "write_hard", "write_soft")
         cycles_by_op = tuple(config.getint(prefix.name, name) for name in names)
+        require(
+            config.getboolean(prefix.name, "restore_dirty_only")
+            == result.get("restore_dirty_only", False),
+            f"Dirty-only restore configuration differs for bank {bank}",
+        )
         array_cycles = result.get("native_array_cycles")
         if array_cycles is not None:
             require(
@@ -400,6 +407,7 @@ def audit_case(dest, fixture, source, design, decoder=None):
         "data_timing": port_metrics(stats, result["ROI_ticks"], result["cores"]),
         "data_port_union": trace,
         "native_array_cycles": result.get("native_array_cycles"),
+        "restore_dirty_only": result.get("restore_dirty_only", False),
         "memory": memory_metrics(stats, result),
         "native_array": native_array_metrics(dest, result) if banks else None,
     }
@@ -425,6 +433,10 @@ def main(args):
         "Victim head escape requires set admission",
     )
     require(len(set(args.designs)) == len(args.designs), "Designs must be unique")
+    require(
+        not args.restore_dirty_only or "compactR2" in args.designs,
+        "--restore-dirty-only requires a compactR2 receiver",
+    )
     overrides = (args.array_read_cycles, args.array_write_cycles)
     require(
         all(cycles is None or 0 < cycles < 2**32 for cycles in overrides),
@@ -555,6 +567,11 @@ if __name__ == "__main__":
     parser.add_argument("--set-admission", action="store_true")
     parser.add_argument("--victim-head-escape", action="store_true")
     parser.add_argument("--implicit32", action="store_true")
+    parser.add_argument(
+        "--restore-dirty-only",
+        action="store_true",
+        help="In compactR2, retain and restore only siblings marked dirty at the LLC",
+    )
     parser.add_argument(
         "--array-read-cycles",
         type=int,
