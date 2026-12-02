@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ptr-SliCE 全系统小样例与 SPEC CPU2017 接入</title>
+<style>
+  :root { color-scheme: light; color: #173043; background: #f2f6f5; }
+  body { font: 16px/1.7 system-ui, sans-serif; margin: 0 auto; padding: 32px 24px 64px; max-width: 960px; }
+  h1, h2 { color: #13364a; line-height: 1.25; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); }
+  h2 { margin-top: 2rem; border-bottom: 1px solid #cbdcda; padding-bottom: 6px; }
+  a { color: #126252; }
+  code { font: .92em ui-monospace, monospace; overflow-wrap: anywhere; }
+  pre { white-space: pre-wrap; background: #18384a; color: #f4faf8; padding: 16px; border-radius: 8px; }
+  table { border-collapse: collapse; background: #fff; width: 100%; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #dce7e4; }
+  th { background: #e4eeeb; }
+</style>
+</head>
+<body>
+<main>
+<h1>Ptr-SliCE 全系统 benchmark</h1>
+<p>四核 x86，3 GHz，4 个 LLC bank，3 GiB Guest RAM，双通道 DDR4-2400。全系统 runner 用同一个冷检查点对比 <code>stock4</code>、<code>native4</code> 和 <code>compactR2</code>。<code>compactE2</code> 保留同样的 2 MiB 数据阵列和 4 MiB 标签容量，关闭 R 的保留式 sibling 恢复，走现有 E 路径。</p>
+
+<h2>运行与验收</h2>
+<ol>
+  <li>用 KVM 启动 Guest 并完成准备，停在启动工作负载之前。保存 CPU、RAM 和 COW 磁盘状态，检查所有缓存与 native 状态为空，并记录镜像、脚本、检查点及构建的 SHA-256。</li>
+  <li>每个设计从同一检查点切换至 <code>PactStoppedTimingCPU</code>。应用在 x86 指令型标记 <code>workbegin</code> 和 <code>workend</code> 之间执行。Guest 等待工作负载与所有子进程结束后才发出 <code>workend</code>。</li>
+  <li>保存 ROI 统计并 drain。native 组在停核后逐 bank 执行付费 flush，记录退出事件和对应的物理扫描日志。四个 bank 完成后接回 Guest CPU 校验输出。stock 组沿用 Timing CPU 完成输出。</li>
+  <li>Guest 等待串口发完输出，再发最终退出。主机用输出证明、事件顺序、检查点和 bank 审计决定 PASS。<code>launch.json</code> 记录退出码与墙钟超时，<code>run.log</code> 标明 drain 与最后尝试停下的核。</li>
+</ol>
+<p><code>workend</code> 后的 flush 保留 gem5 的 <code>microPC()==0</code> 断言。旧 SRV2 日志需要对应的 binary 和 Guest 才能复现。现在的标记、drain 和日志能定位故障阶段，也能发现 Guest 在 drain 期间提前发出的退出事件。</p>
+
+<h2>实验结果</h2>
+<p>本地 1 MiB 四线程读写小样例使用同一个冷检查点，四组都通过了独立输出校验。native 三组均完成四个 bank 的付费 flush。时间单位为模拟毫秒。</p>
+<table>
+  <thead><tr><th>配置</th><th>应用 ROI</th><th>付费 flush</th><th>恢复到输出</th><th>CPU 数据读 / 写</th><th>任一 native bank 读或写</th></tr></thead>
+  <tbody>
+    <tr><td>stock4</td><td>4.149</td><td>—</td><td>6.709</td><td>6.00% / 10.93%</td><td>—</td></tr>
+    <tr><td>native4</td><td>4.413</td><td>0.663</td><td>8.626</td><td>6.70% / 12.01%</td><td>7.58%</td></tr>
+    <tr><td>compactR2</td><td>4.510</td><td>0.545</td><td>8.602</td><td>6.71% / 11.82%</td><td>7.20%</td></tr>
+    <tr><td>compactE2</td><td>4.488</td><td>0.520</td><td>8.547</td><td>6.95% / 11.94%</td><td>6.87%</td></tr>
+  </tbody>
+</table>
+<p><code>compactR2</code> 在这个小例中实际执行 2,535 次保留式恢复和 166 次严格退出。<code>compactE2</code> 有 2,369 次严格退出，ROI 减少约 0.49%，flush 减少约 4.54%。这是一次微基准测量，简化收益还需要用多种访存行为复查。</p>
+<p>开源 GAPBS BFS 使用同一个 91 KiB 图文件，1,024 个节点、10,496 条无向边。四组均通过 GAPBS verifier。CPU 读写列为运行 BFS 的 CPU 0 占该核 ROI 的估计比例。</p>
+<table>
+  <thead><tr><th>配置</th><th>应用 ROI</th><th>付费 flush</th><th>恢复到输出</th><th>CPU 0 数据读 / 写</th><th>任一 native bank 读或写</th></tr></thead>
+  <tbody>
+    <tr><td>stock4</td><td>2.938</td><td>—</td><td>3.054</td><td>15.92% / 9.68%</td><td>—</td></tr>
+    <tr><td>native4</td><td>3.169</td><td>0.218</td><td>3.501</td><td>17.25% / 10.61%</td><td>5.83%</td></tr>
+    <tr><td>compactR2</td><td>3.183</td><td>0.187</td><td>3.503</td><td>17.71% / 10.56%</td><td>5.58%</td></tr>
+    <tr><td>compactE2</td><td>3.190</td><td>0.186</td><td>3.499</td><td>17.85% / 10.55%</td><td>5.56%</td></tr>
+  </tbody>
+</table>
+<p>GAPBS 的三组 native ROI 比 <code>stock4</code> 长 7.88%–8.56%。关闭 R 后，<code>compactE2</code> 相对 <code>compactR2</code> 的 ROI 增加 0.20%，恢复到输出时间减少 0.11%。两次短输入均已通过流程校验，GAPBS 只测一轮，<code>compactE2</code> 的小幅时间差需要重复测量。SPEC CPU2017 官方输入的完整闭环和读写占比待在 SRV2 验证。</p>
+
+<h2>读写时间怎么读</h2>
+<ul>
+  <li>CPU 数据端口逐核记录已接受请求到收到响应的间隔。四核汇总用 <code>4 × ROI_ticks</code> 作分母。单副本 SPEC 固定在 CPU 0，读写分析查看该核，仍会包含 ROI 期间在此核执行的内核工作和启动开销。分裂访问的两个包可能重叠，均值乘包数是请求服务时间估计。</li>
+  <li>native LLC 由实际 H/S 物理命令的完成时间及持续周期复原阵列忙时。报告各 bank 的读写时间，以及跨 bank 取并集后的 ROI 时间比例。并集把同一时段的并行阵列活动只算一次。跨 bank 活动与 CPU 计算可能同时发生。</li>
+  <li>ROI 的 DRAM 请求、Ruby LLC 标签缺失、H/S 活动、保留式 R 恢复和退出次数各有字段。最终 drain、付费写回和校验输出分别计时。判断机制的实际收益时，用相同输入的 ROI 和含 flush 的结束时间，配合对应的读写数据。</li>
+</ul>
+
+<h2>复跑小样例与 GAPBS</h2>
+<p>需要可读写的 <code>/dev/kvm</code>、x86-64 Linux、静态 BusyBox、可启动的 gem5 x86 内核、C/C++ 编译器和 e2fsprogs。构建仓库指定的 gem5 <code>v25.1.0.1</code>。内核 4.19.83 可从 gem5 的 PARSEC 资源取得。<a href="https://gem5.googlesource.com/public/gem5-resources/+/7a77133d2bf6fbbf42e6ba077c9a64236c0ccd39/src/parsec/README.md">gem5 PARSEC 资源说明</a></p>
+<pre><code>python3 scripts/build.py --target PACT_RUBY_X86 -j 4 --cxx /usr/bin/g++-13 --cc /usr/bin/gcc-13
+python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" +  --out workloads/fs-smoke
+python3 scripts/run_fs.py --fixture workloads/fs-smoke/fixture.json +  --designs stock4 native4 compactR2 compactE2 --timeout 180 +  --max-ticks 20000000000 --out results/fs-smoke
+
+git clone https://github.com/sbeamer/gapbs.git workloads/gapbs
+git -C workloads/gapbs checkout 941462c7c42e786e4e006a9211b0576ef78d23f7
+python3 scripts/prepare_fs_smoke.py --kernel "$KERNEL" --busybox "$BUSYBOX" +  --gapbs workloads/gapbs --out workloads/fs-gap
+python3 scripts/run_fs.py --fixture workloads/fs-gap/fixture.json +  --designs stock4 native4 compactR2 compactE2 --timeout 180 +  --max-ticks 20000000000 --out results/fs-gap</code></pre>
+<p>GAPBS 使用单线程、1024 节点的 Kronecker 图、固定源点 0 和一轮 BFS。主机用官方 converter 预生成图。Guest 的 ROI 包含读图、遍历与官方 verifier。使用外部开源代码的固定提交和独立包装程序。<a href="https://github.com/sbeamer/gapbs/tree/941462c7c42e786e4e006a9211b0576ef78d23f7">GAPBS 源码及许可证</a></p>
+
+<h2>接入 SRV2 的 SPEC CPU2017</h2>
+<ol>
+  <li>先固定版本和同一份 base 配置。使用一份 build manifest 对应的 <code>gem5.opt</code>。本地测试复用了 GitHub 基线 <code>d5f27bfb14c46ab0c312c19188a9809c606806f0</code> 的已审计 <code>PACT_RUBY_X86</code> 构建。binary SHA-256 为 <code>9839f546c57ea0254245b525c3a5ef0f4af7ef9ac7f2c5ce6f1eddce5621dfd6</code>，编译配置 SHA-256 为 <code>6b1de76a4ee6526b82e034e43376509f38b0c7186fad5b03f0fe5ea08139ab54</code>。SRV2 的 <code>f0e94993…</code> 需补齐自己的对应 manifest，或者按仓库配置重建。</li>
+  <li>在授权 Guest 上准备一个 rate 副本和一种输入。用 <code>runcpu --action=runsetup --tune=base --copies=1 --size=test --config=YOUR_CONFIG 505.mcf_r</code> 产生运行目录。让本机已验证的官方输出检查作为 Guest validator，使用 <code>compare.cmd</code> 的全部比较与官方容差。验证器的退出码应在不匹配时为非零，且应检查新鲜输出。<a href="https://www.spec.org/cpu2017/Docs/runcpu.html">SPEC runcpu 手册</a> · <a href="https://www.spec.org/osg/cpu2017/Docs/utility.html#specinvoke">SPEC specinvoke 与 specdiff 手册</a></li>
+  <li>在宿主机用 <code>prepare_spec_fs.py</code> 复制 ext4 根分区并注入启动器。默认启动入口 <code>/root/.bashrc</code> 适合 root 自动登录 Guest，其他镜像应把 <code>--boot-hook</code> 指向确实由启动流程调用一次的脚本。Guest 需要 Bash、<code>taskset</code>、<code>sha256sum</code> 和连接到串口的标准输出。</li>
+</ol>
+<pre><code>python3 scripts/prepare_spec_fs.py --kernel "$KERNEL" --root-image "$SPEC_ROOT_EXT4" +  --spec-root "$GUEST_SPEC_ROOT" --run-dir "$GUEST_RUN_DIR" +  --executable "$GUEST_SPEC_BINARY" --validator "$GUEST_VALIDATOR_SCRIPT" +  --result "$RESULT_FILE_IN_RUN_DIR" --benchmark 505.mcf_r --input test +  --out workloads/mcf-test
+python3 scripts/run_fs.py --fixture workloads/mcf-test/fixture.json +  --designs stock4 native4 compactR2 --timeout 1800 +  --max-ticks 30000000000000 --out results/mcf-test</code></pre>
+<p>冷检查点统一放在 <code>workbegin</code> 之前，三个设计各自用 Timing 从该点运行。同一套运行方式可在完成首个官方 <code>test</code> 后用于另一个程序。短输入用于验证闭环。做代表性 <code>ref</code> 采样时，要单独定义真实前缀、预热长度、采样区间和权重，当前入口测量完整 <code>workbegin → workend</code>。</p>
+<p>保留 3 GiB Guest 配置做首轮。超过 3 GiB 时 x86 的 MMIO 空洞需要多段物理地址覆盖，native 地址检查需相应实现。主机上限 <code>--timeout</code>、启动模拟上限 <code>--boot-max-ticks</code>、恢复后模拟上限 <code>--max-ticks</code> 可独立调整。<code>compactR2</code> 默认静态 R，<code>implicit32</code> 关闭。出现 held-victim 进展问题时，可给对照中的两组 native 设计同时启用 <code>--set-admission --victim-head-escape</code>，作为一组明确记录的配置。</p>
+<p>授权的程序、输入、Guest 镜像、运行日志与原始统计由各组在自己的工作目录保存。仓库包含运行源码及说明。<a href="architecture/index.html">架构与此前实验</a></p>
+</main>
+</body>
+</html>

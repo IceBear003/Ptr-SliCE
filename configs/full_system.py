@@ -1,6 +1,6 @@
 """Cold-only common architectural start for matched three-level experiments.
 
-The source stops KVM before the actual PARSEC workbegin. A typed cold contract
+The source stops KVM before the guest's workbegin. A typed cold contract
 proves cache/native state empty before saving CPU, RAM and COW disk state.
 Receivers restore that exact checkpoint and switch to the same timing CPUs.
 Warm cache checkpoints remain unsupported and must fail closed.
@@ -33,8 +33,12 @@ p.add_argument("--checkpoint-dir", required=True)
 p.add_argument("--guest-script", required=True)
 p.add_argument("--workload-manifest", required=True)
 p.add_argument(
-    "--design", choices=["native4", "stock4", "compactR2"], default="native4"
+    "--design",
+    choices=["native4", "stock4", "compactR2", "compactE2"],
+    default="native4",
 )
+p.add_argument("--max-ticks", type=int, default=30_000_000_000_000)
+p.add_argument("--trace-flush", action="store_true")
 p.add_argument("--warm-source-negative", action="store_true")
 p.add_argument("--grouped-oracle", action="store_true")
 p.add_argument("--trace-output", action="store_true")
@@ -64,6 +68,8 @@ p.set_defaults(
     enable_prefetch=False,
 )
 a = p.parse_args()
+if a.max_ticks <= 0 or a.max_ticks >= 2**63:
+    p.error("--max-ticks must be positive and fit in signed 64 bits")
 a.cpu_type = "TimingSimpleCPU"
 assert a.num_cpus == a.num_l2caches == a.num_dirs == 4 and a.mem_channels == 2
 assert (
@@ -78,8 +84,9 @@ disk = Path(a.disk_image).resolve()
 checkpoint = Path(a.checkpoint_dir).resolve()
 assert kernel.is_file() and disk.is_file()
 bindings = []
-sets = 512 if a.design == "compactR2" else 1024
-extra = 16 if a.design == "compactR2" else 0
+compact = a.design in ("compactR2", "compactE2")
+sets = 512 if compact else 1024
+extra = 16 if compact else 0
 if a.design == "stock4":
     install_reference(a, full_system=True)
 else:
@@ -105,7 +112,10 @@ assert Path(
     a.guest_script
 ).is_file()  # Delivered in derived disk; no functional readfile
 workload_manifest = json.loads(Path(a.workload_manifest).read_text())
-assert workload_manifest["threads"] == 4
+assert 1 <= workload_manifest["threads"] <= a.num_cpus
+managed_guest = workload_manifest.get("guest_protocol") == "ptrslice-fs-v1"
+if managed_guest and a.victim_head_escape and not a.set_admission:
+    p.error("--victim-head-escape requires --set-admission")
 s.voltage_domain = VoltageDomain(voltage=a.sys_voltage)
 s.clk_domain = SrcClockDomain(clock=a.sys_clock, voltage_domain=s.voltage_domain)
 s.cpu = [X86KvmCPU(cpu_id=i, usePerf=False, clk_domain=s.clk_domain) for i in range(4)]
@@ -120,9 +130,29 @@ s.ruby.clk_domain = SrcClockDomain(clock=a.ruby_clock, voltage_domain=s.voltage_
 s.ruby.randomization = False
 s.ruby.network.buffer_size = 4
 s.iobus.mem_side_ports = s.ruby._io_port.in_ports
+if managed_guest:
+    # CPU-side data requests only. Exclude I-cache and page-walker traffic.
+    # The data port binding is moved to each successor CPU by takeOverFrom.
+    s.data_monitors = [
+        CommMonitor(
+            disable_burst_length_hists=True,
+            disable_bandwidth_hists=True,
+            disable_itt_dists=True,
+            disable_outstanding_hists=True,
+            disable_transaction_hists=True,
+        )
+        for _ in range(4)
+    ]
 for cpu, seq in zip(s.cpu, s.ruby._cpu_ports):
     cpu.createThreads()
     cpu.createInterruptController()
+    if managed_guest:
+        monitor = s.data_monitors[int(cpu.cpu_id)]
+        cpu._cached_ports = [
+            port for port in cpu._cached_ports if port != "dcache_port"
+        ]
+        cpu.dcache_port = monitor.cpu_side_port
+        monitor.mem_side_port = seq.in_ports
     seq.connectCpuPorts(cpu)
     seq.no_retry_on_stall = False
     seq.using_ruby_tester = False
@@ -193,6 +223,7 @@ out = Path(m5.options.outdir)
 (out / "cold-binding.json").write_text(json.dumps(bound, indent=2) + "\n")
 s.ruby.finishColdBinding()
 events = []
+deadline = a.max_ticks + (m5.curTick() if managed_guest else 0)
 
 
 def replacement_state():
@@ -203,22 +234,66 @@ def replacement_state():
     }
 
 
-def simulate(phase, expected):
-    event = m5.simulate(30000000000000 - m5.curTick())
+def remaining_ticks(phase):
+    remaining = deadline - m5.curTick()
+    if remaining <= 0:
+        raise RuntimeError(
+            f"{phase}: simulated tick budget exhausted at {m5.curTick()}"
+        )
+    return remaining
+
+
+def simulate(phase, expected, *, bank=None):
+    event = m5.simulate(remaining_ticks(phase))
     row = {
         "phase": phase,
         "cause": event.getCause(),
         "code": event.getCode(),
         "tick": m5.curTick(),
     }
+    if bank is not None:
+        row["bank"] = bank
     events.append(row)
     print("PACT_FS_EVENT " + json.dumps(row), flush=True)
-    assert row["cause"] == expected and row["code"] == 0, row
+    if row["cause"] != expected or row["code"] != 0:
+        raise RuntimeError(f"Expected {expected!r} with code 0, got {row}")
     return row["tick"]
 
 
+def drain(phase):
+    if not managed_guest:
+        m5.drain()
+        return
+    # The pinned gem5 m5.drain() runs without a tick bound and consumes
+    # guest exit events. Follow its drain loop with explicit event checks.
+    from _m5 import drain as drain_api, event as event_api
+
+    manager = drain_api.DrainManager.instance()
+    while not manager.isDrained():
+        remaining = remaining_ticks(phase)
+        if manager.tryDrain():
+            break
+        event = event_api.simulate(remaining)
+        if event.getCause() != "Finished drain" or event.getCode() != 0:
+            raise RuntimeError(
+                f"{phase}: unexpected {event.getCause()!r} / {event.getCode()} "
+                f"during drain at {m5.curTick()}"
+            )
+
+
 def sha(f):
-    return hashlib.file_digest(f.open("rb"), "sha256").hexdigest()
+    with f.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def dump_stats(name, *, latest=False):
+    m5.stats.dump()
+    raw = (out / "stats.txt").read_bytes()
+    if latest:
+        offset = raw.rfind(b"---------- Begin Simulation Statistics ----------")
+        assert offset >= 0, name
+        raw = raw[offset:]
+    (out / name).write_bytes(raw)
 
 
 if a.mode == "make":
@@ -229,6 +304,7 @@ if a.mode == "make":
         simulate("source-workbegin", "workbegin")
         simulate("source-warm-workend", "workend")
     assert not checkpoint.exists(), "Never overwrite a checkpoint identity"
+    drain("source-checkpoint")
     m5.checkpoint(str(checkpoint))
     identity = {
         "status": "cold_checkpoint_created_pending_audit",
@@ -267,51 +343,53 @@ else:
         flush=True,
     )
     start = simulate("roi-begin", "workbegin")
-    m5.stats.dump()
-    (out / "prelude-stats.txt").write_bytes((out / "stats.txt").read_bytes())
+    dump_stats("prelude-stats.txt", latest=managed_guest)
     lru_begin = replacement_state()
     m5.stats.reset()
     end = simulate("roi-end", "workend")
     lru_end = replacement_state()
-    m5.stats.dump()
-    roi_raw = (out / "stats.txt").read_bytes()
-    roi_marker = b"---------- Begin Simulation Statistics ----------"
-    roi_offset = roi_raw.rfind(roi_marker)
-    assert roi_offset >= 0
-    (out / "roi-stats.txt").write_bytes(roi_raw[roi_offset:])
-    m5.drain()
-    for cpu in s.switch_cpus:
-        cpu.switchOut()
-    m5.stats.dump()
-    (out / "pre-flush-stats.txt").write_bytes((out / "stats.txt").read_bytes())
+    dump_stats("roi-stats.txt", latest=True)
+    print(f"PACT_FS_DRAIN_BEGIN {m5.curTick()}", flush=True)
+    drain("roi-end")
+    drained = m5.curTick()
+    print(f"PACT_FS_DRAIN_END {drained}", flush=True)
+    if bindings or not managed_guest:
+        for cpu in s.switch_cpus:
+            print(f"PACT_FS_SWITCH_OUT {cpu.path()} {m5.curTick()}", flush=True)
+            cpu.switchOut()
+    dump_stats("pre-flush-stats.txt", latest=managed_guest)
     flushes = []
-    if bindings:
+    if bindings and (a.trace_flush or not managed_guest):
         m5.debug.flags["ProtocolTrace"].enable()
     for gate, ctrl in bindings:
         began = m5.curTick()
         gate.cache.startFlush()
-        event = m5.simulate(30000000000000 - m5.curTick())
-        assert event.getCause() == "PACT timed cache flush complete", event.getCause()
-        m5.drain()
+        bank = ctrl.version.getValue()
+        completed = simulate(
+            "native-bank-flush", "PACT timed cache flush complete", bank=bank
+        )
+        drain(f"bank-{bank}-flush")
         flushes.append(
             {
-                "bank": ctrl.version.getValue(),
+                "bank": bank,
                 "start_tick": began,
+                "completion_tick": completed,
                 "end_tick": m5.curTick(),
             }
         )
-    m5.stats.dump()
-    (out / "post-flush-stats.txt").write_bytes((out / "stats.txt").read_bytes())
+    dump_stats("post-flush-stats.txt", latest=managed_guest)
     flush_end = m5.curTick()
     m5.debug.flags["ProtocolTrace"].disable()
     if a.trace_output:
         m5.debug.flags["ProtocolTrace"].enable()
-    for old, new in zip(s.switch_cpus, s.output_cpus):
-        new.takeOverFrom(old)
-    simulate("application-output-complete", "m5_exit instruction encountered")
-    m5.drain()
-    m5.stats.dump()
-    (out / "full-timing-stats.txt").write_bytes((out / "stats.txt").read_bytes())
+    if bindings or not managed_guest:
+        for old, new in zip(s.switch_cpus, s.output_cpus):
+            new.takeOverFrom(old)
+    output_tick = simulate(
+        "application-output-complete", "m5_exit instruction encountered"
+    )
+    drain("output-complete")
+    dump_stats("full-timing-stats.txt", latest=managed_guest)
     result = {
         "status": "runtime_completed_pending_output_audit",
         "full_system": True,
@@ -335,7 +413,11 @@ else:
         "prelude_ticks": start - restored_tick,
         "timing_checkpoint_through_ROI_ticks": end - restored_tick,
         "checkpoint_dir": str(checkpoint),
-        "events": events,
+        "events": (
+            events
+            if managed_guest
+            else [e for e in events if e["phase"] != "native-bank-flush"]
+        ),
         "kernel": str(kernel),
         "root_image": str(disk),
         "timing_cpu_paths": [cpu.path() for cpu in s.switch_cpus],
@@ -348,8 +430,12 @@ else:
         "native_extra_tags": extra,
         "logical_tag_capacity_B": 4 * sets * (16 + extra) * 64,
         "restore_sibling": a.design == "compactR2",
+        "timing_max_ticks": a.max_ticks,
+        "drain_ticks": drained - end,
+        "output_ticks": output_tick - flush_end,
+        "checkpoint_through_output_ticks": output_tick - restored_tick,
         "roi_through_native_flush_ticks": flush_end - start if flushes else None,
-        "scope": "Common cold architectural start before actual workbegin,3GiB,four cores. Timing prelude and complete actual ROI reported separately. Author checkpoint is at workbegin; that remaining difference is explicit. Full native flush separate. Original prebuilt benchmark with official runconf args. No exact paper artifact identity or SOTA claim; physical device/cost and full suite matching remain open.",
+        "scope": "Common cold CPU, RAM and COW checkpoint, 3GiB, four cores. Timing prelude, ROI, drain, native flush and output are distinct phases.",
     }
     (out / "fs-result.json").write_text(json.dumps(result, indent=2) + "\n")
     print("PACT_FS_RESULT " + json.dumps(result), flush=True)
